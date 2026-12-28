@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cinzel", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #0b0a0a;
+    color: #ebe3d5;
+    font-family: var(--font-sans);
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom Grimdark Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #121010;
+}
+::-webkit-scrollbar-thumb {
+  background: #4a3b28;
+  border-radius: 2px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #8c6d3b;
+}
+
+/* Subtle Imperial Gothic corner bevel & frame glow */
+.gothic-panel {
+  background: linear-gradient(180deg, rgba(24, 21, 19, 0.96) 0%, rgba(15, 13, 12, 0.98) 100%);
+  border: 1px solid rgba(173, 136, 68, 0.35);
+  box-shadow:
+    inset 0 1px 0 rgba(235, 210, 155, 0.08),
+    0 12px 32px rgba(0, 0, 0, 0.65);
+}
+
+.gothic-button-primary {
+  background: linear-gradient(180deg, #991b1b 0%, #6b1111 100%);
+  border: 1px solid #d4a652;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 220, 180, 0.25),
+    0 4px 16px rgba(153, 27, 27, 0.45);
+}
+
+.gothic-button-primary:hover {
+  background: linear-gradient(180deg, #b52020 0%, #7d1414 100%);
+  border-color: #f0c975;
+}

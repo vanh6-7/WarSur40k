@@ -1,0 +1,8 @@
+{
+  "name": "Imperium Survivors: Devastation of Baal",
+  "description": "A Grimdark Warhammer 40k 2D top-down survival roguelite featuring Space Marine loadouts, Tyranid swarm waves, and a Path-of-Exile-style interactive skill graph.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
