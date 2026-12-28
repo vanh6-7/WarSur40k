@@ -419,27 +419,31 @@ class SoundEngine {
     });
   }
 
-  public playBossHorn(): void {
-    if (!this.canPlay('bossHorn', 1500) || !this.ctx || !this.masterGain) return;
+  public playBossHorn(subtle = false): void {
+    if (!this.canPlay(subtle ? 'mutationHorn' : 'bossHorn', subtle ? 900 : 1500) || !this.ctx || !this.masterGain)
+      return;
     const t = this.ctx.currentTime;
-    [73.42, 110.0, 146.83].forEach((f) => {
+    const freqs = subtle ? [61.74, 92.5, 123.47] : [73.42, 110.0, 146.83];
+    const peakGain = subtle ? 0.14 : 0.24;
+    const dur = subtle ? 1.1 : 1.4;
+    freqs.forEach((f) => {
       if (!this.ctx || !this.masterGain) return;
       const osc = this.ctx.createOscillator();
       const filter = this.ctx.createBiquadFilter();
       const gain = this.ctx.createGain();
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(f, t);
-      osc.frequency.linearRampToValueAtTime(f * 0.95, t + 1.35);
+      osc.frequency.linearRampToValueAtTime(f * 0.94, t + dur - 0.05);
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(520, t);
+      filter.frequency.setValueAtTime(subtle ? 360 : 520, t);
       gain.gain.setValueAtTime(0.01, t);
-      gain.gain.linearRampToValueAtTime(0.24, t + 0.18);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 1.4);
+      gain.gain.linearRampToValueAtTime(peakGain, t + 0.18);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
       osc.connect(filter);
       filter.connect(gain);
       gain.connect(this.masterGain);
       osc.start(t);
-      osc.stop(t + 1.45);
+      osc.stop(t + dur + 0.05);
     });
   }
 

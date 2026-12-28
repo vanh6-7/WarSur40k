@@ -13,6 +13,7 @@ import {
   CharacterId,
   HudSnapshot,
   MapId,
+  PacingMode,
   RunRecord,
   ScreenState,
   WeaponId,
@@ -53,18 +54,30 @@ const INITIAL_HUD: HudSnapshot = {
   armor: 2,
   level: 1,
   xp: 0,
-  xpToNext: 20,
+  xpToNext: 14,
   skillPoints: 2,
   allocatedCount: 0,
   kills: 0,
   elapsedSec: 0,
+  durationSec: 690,
+  actNumber: 1,
+  actTitle: 'Act I · Vanguard Contact',
   waveNumber: 1,
   waveTitle: 'Vanguard Brood',
   waveAnnouncement: null,
+  activeMutations: [],
+  mutationBanner: null,
+  environmentAlert: null,
+  synapseChampionsAlive: 0,
+  miniBossActive: false,
+  miniBossName: '',
+  miniBossHp: 0,
+  miniBossMaxHp: 1,
   bossActive: false,
   bossName: 'Old One Eye · Alpha Carnifex',
   bossHp: 0,
   bossMaxHp: 1,
+  bossPhase: 1,
   damageDealt: 0,
   isManualAim: false,
 };
@@ -76,6 +89,7 @@ export default function App() {
   const [selectedMapId, setSelectedMapId] = useState<MapId>('devastation_of_baal');
   const [selectedCharacterId, setSelectedCharacterId] = useState<CharacterId>('space_marine');
   const [selectedWeaponId, setSelectedWeaponId] = useState<WeaponId>('bolter');
+  const [pacingMode, setPacingMode] = useState<PacingMode>('standard');
 
   const [muted, setMuted] = useState(false);
   const [record, setRecord] = useState<RunRecord>(() => loadRecord());
@@ -167,7 +181,8 @@ export default function App() {
           commitRecord(snap, false);
           setScreen('DEFEAT');
         },
-      }
+      },
+      pacingMode
     );
 
     engineRef.current = engine;
@@ -241,9 +256,11 @@ export default function App() {
           selectedMapId={selectedMapId}
           selectedCharacterId={selectedCharacterId}
           selectedWeaponId={selectedWeaponId}
+          pacingMode={pacingMode}
           onSelectMap={setSelectedMapId}
           onSelectCharacter={handleSelectCharacter}
           onSelectWeapon={setSelectedWeaponId}
+          onSelectPacing={setPacingMode}
           onStartMission={startNewRun}
           onPreviewSkillTree={() => {
             soundEngine.init();

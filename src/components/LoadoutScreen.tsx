@@ -1,18 +1,29 @@
 import React from 'react';
-import { Crosshair, Shield, Skull, Swords, Lock, Volume2, VolumeX, GitBranch } from 'lucide-react';
+import {
+  Crosshair,
+  Shield,
+  Skull,
+  Swords,
+  Lock,
+  Volume2,
+  VolumeX,
+  GitBranch,
+} from 'lucide-react';
 import { MAPS } from '../data/maps';
 import { CHARACTERS } from '../data/characters';
 import { getWeaponsForCharacter } from '../data/weapons';
 import { getSkillTree } from '../data/skillTrees';
-import { CharacterId, MapId, RunRecord, WeaponId } from '../types/game';
+import { CharacterId, MapId, PacingMode, RunRecord, WeaponId } from '../types/game';
 
 interface LoadoutScreenProps {
   selectedMapId: MapId;
   selectedCharacterId: CharacterId;
   selectedWeaponId: WeaponId;
+  pacingMode: PacingMode;
   onSelectMap: (id: MapId) => void;
   onSelectCharacter: (id: CharacterId) => void;
   onSelectWeapon: (id: WeaponId) => void;
+  onSelectPacing: (mode: PacingMode) => void;
   onStartMission: () => void;
   onPreviewSkillTree: () => void;
   muted: boolean;
@@ -30,9 +41,11 @@ export const LoadoutScreen: React.FC<LoadoutScreenProps> = ({
   selectedMapId,
   selectedCharacterId,
   selectedWeaponId,
+  pacingMode,
   onSelectMap,
   onSelectCharacter,
   onSelectWeapon,
+  onSelectPacing,
   onStartMission,
   onPreviewSkillTree,
   muted,
@@ -47,15 +60,18 @@ export const LoadoutScreen: React.FC<LoadoutScreenProps> = ({
   const keystones = skillTree.nodes.filter((n) => n.tier === 'keystone');
 
   const canDeploy = selectedMap.playable && selectedChar.playable && selectedWeapon.playable;
+  const paceScale = pacingMode === 'blitz' ? 0.5 : 1.0;
 
   return (
     <div className="relative h-full w-full overflow-y-auto bg-[#0b0a0a] text-[#ebe3d5]">
-      {/* Subtle Grimdark Battlefield Radial Glow */}
+      {/* Subtle Grimdark Battlefield Radial Glow matching selected theater */}
       <div
-        className="pointer-events-none fixed inset-0"
+        className="pointer-events-none fixed inset-0 transition-opacity duration-300"
         style={{
           background:
-            'radial-gradient(ellipse at 50% 0%, rgba(130, 32, 24, 0.24) 0%, rgba(11, 10, 10, 0.96) 68%)',
+            selectedMap.terrainStyle === 'macragge_polar'
+              ? 'radial-gradient(ellipse at 50% 0%, rgba(30, 64, 125, 0.28) 0%, rgba(11, 10, 10, 0.96) 68%)'
+              : 'radial-gradient(ellipse at 50% 0%, rgba(130, 32, 24, 0.24) 0%, rgba(11, 10, 10, 0.96) 68%)',
         }}
       />
 
@@ -71,7 +87,7 @@ export const LoadoutScreen: React.FC<LoadoutScreenProps> = ({
                 IMPERIUM SURVIVORS
               </h1>
               <p className="text-xs tracking-wide text-[#a89b87]">
-                Warhammer 40,000 Survival Roguelite · Vertical Slice
+                Warhammer 40,000 Survival Roguelite · Hive Mind Adaptation
               </p>
             </div>
           </div>
@@ -99,7 +115,11 @@ export const LoadoutScreen: React.FC<LoadoutScreenProps> = ({
               onClick={onToggleMute}
               className="flex items-center gap-2 border border-[#ad8844]/40 bg-[#171413] px-3.5 py-2 text-xs font-medium text-[#d8cbb5] transition-colors hover:border-[#d4a652] hover:text-white whitespace-nowrap shrink-0"
             >
-              {muted ? <VolumeX className="h-4 w-4 text-[#ef4444]" /> : <Volume2 className="h-4 w-4 text-[#d4a652]" />}
+              {muted ? (
+                <VolumeX className="h-4 w-4 text-[#ef4444]" />
+              ) : (
+                <Volume2 className="h-4 w-4 text-[#d4a652]" />
+              )}
               <span>{muted ? 'Sound Off' : 'Sound On'}</span>
             </button>
           </div>
@@ -113,26 +133,27 @@ export const LoadoutScreen: React.FC<LoadoutScreenProps> = ({
               <h2 className="font-display text-base font-bold tracking-wider text-[#d4a652]">
                 01. Theater of War
               </h2>
-              <span className="text-xs text-[#8f8270]">Select Campaign</span>
+              <span className="text-xs text-[#8f8270]">2 Playable Campaigns</span>
             </div>
 
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-2.5">
               {MAPS.map((map) => {
                 const isSelected = map.id === selectedMapId;
+                const displayDuration = formatTime(Math.round(map.durationSec * paceScale));
                 return (
                   <button
                     key={map.id}
                     type="button"
                     onClick={() => onSelectMap(map.id)}
-                    className={`group relative w-full p-4 text-left transition-all ${
+                    className={`group relative w-full p-3.5 text-left transition-all ${
                       isSelected
                         ? 'gothic-panel border-[#d4a652] ring-1 ring-[#d4a652]/40'
                         : 'border border-[#3b332c] bg-[#131110]/90 hover:border-[#8c6d3b]'
-                    } ${!map.playable ? 'opacity-75' : ''}`}
+                    } ${!map.playable ? 'opacity-70' : ''}`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <div className="font-display text-base font-bold text-[#f4ecdd]">
+                        <div className="font-display text-sm font-bold text-[#f4ecdd] md:text-base">
                           {map.name}
                         </div>
                         <div className="mt-0.5 text-xs text-[#a1937f]">
@@ -145,22 +166,36 @@ export const LoadoutScreen: React.FC<LoadoutScreenProps> = ({
                           Coming Soon
                         </span>
                       ) : (
-                        <span className="text-xs font-semibold text-[#d4a652] whitespace-nowrap shrink-0">
-                          Playable
+                        <span
+                          className="font-mono-tabular text-xs font-semibold whitespace-nowrap shrink-0"
+                          style={{ color: map.theme.accentColor }}
+                        >
+                          Playable · {displayDuration}
                         </span>
                       )}
                     </div>
 
-                    <p className="mt-2.5 text-xs leading-relaxed text-[#bfb29d]">
+                    <p className="mt-2 text-xs leading-relaxed text-[#bfb29d]">
                       {map.description}
                     </p>
 
-                    <div className="mt-3 border-t border-[#ad8844]/15 pt-2.5 text-xs text-[#9b8d79]">
-                      <div>
-                        Hostiles: <span className="text-[#dcd0bd]">{map.enemyRoster.join(', ')}</span>
+                    <div className="mt-2.5 border-t border-[#ad8844]/15 pt-2 text-[11px] text-[#9b8d79]">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="font-medium text-[#dcd0bd]">{map.factionLabel}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {map.hasSporeCrash
+                            ? 'Mycetic Spore Crash · Polar Squall'
+                            : map.hasShadowInTheWarp
+                              ? 'Shadow in the Warp · Hive Adaptation'
+                              : map.factionMechanic === 'warp_corruption'
+                                ? 'Warp Corruption'
+                                : 'WAAAGH! Escalation'}
+                        </span>
                       </div>
                       <div className="mt-1">
-                        Boss Threat: <span className="font-medium text-[#e05252]">{map.bossName}</span>
+                        Apex Boss:{' '}
+                        <span className="font-medium text-[#e05252]">{map.bossName}</span>
                       </div>
                     </div>
                   </button>
@@ -194,7 +229,6 @@ export const LoadoutScreen: React.FC<LoadoutScreenProps> = ({
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3">
-                        {/* Stylized Heraldic Emblem */}
                         <div
                           className="flex h-12 w-12 shrink-0 items-center justify-center border"
                           style={{
@@ -253,7 +287,7 @@ export const LoadoutScreen: React.FC<LoadoutScreenProps> = ({
             {/* Tactical Briefing Note */}
             <div className="mt-auto border border-[#ad8844]/20 bg-[#12100f] p-4 text-xs leading-relaxed text-[#a89b87]">
               <div className="font-display text-xs font-bold tracking-wider text-[#d4a652]">
-                Combat Controls
+                Combat Controls & Adaptation Brief
               </div>
               <div className="mt-2 grid grid-cols-2 gap-y-1.5 text-[#cbbda7]">
                 <span>Move: WASD / Arrows</span>
@@ -261,6 +295,10 @@ export const LoadoutScreen: React.FC<LoadoutScreenProps> = ({
                 <span>Aim Mode: Auto / M Key</span>
                 <span>Pause: Esc</span>
               </div>
+              <p className="mt-2.5 border-t border-[#ad8844]/15 pt-2 text-[11px] text-[#9b8d79]">
+                The Hive Mind tracks your damage profile and mutates across 4 Acts. Break Synapse
+                Champions early to stun surrounding broods and claim Relic XP.
+              </p>
             </div>
           </section>
 
@@ -377,7 +415,7 @@ export const LoadoutScreen: React.FC<LoadoutScreenProps> = ({
         </main>
 
         {/* Bottom Deploy Bar */}
-        <footer className="flex flex-col items-center justify-between gap-4 border-t border-[#ad8844]/30 pt-5 sm:flex-row">
+        <footer className="flex flex-col items-center justify-between gap-4 border-t border-[#ad8844]/30 pt-5 lg:flex-row">
           <div className="text-xs text-[#a89b87]">
             Active Loadout:{' '}
             <span className="font-semibold text-[#f3ead8]">{selectedMap.name}</span>
@@ -387,12 +425,43 @@ export const LoadoutScreen: React.FC<LoadoutScreenProps> = ({
             <span className="font-semibold text-[#d4a652]">{selectedWeapon.name}</span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            {/* Campaign Pacing Mode Segmented Control */}
+            <div
+              className="flex items-center border border-[#ad8844]/35 bg-[#12100f] p-0.5"
+              role="group"
+              aria-label="Campaign Pacing"
+            >
+              <button
+                type="button"
+                onClick={() => onSelectPacing('standard')}
+                className={`px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  pacingMode === 'standard'
+                    ? 'bg-[#2a211b] text-[#f4ecdd]'
+                    : 'text-[#9b8d79] hover:text-[#ebe3d5]'
+                }`}
+              >
+                Standard (11–12m)
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectPacing('blitz')}
+                className={`px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  pacingMode === 'blitz'
+                    ? 'bg-[#2a211b] text-[#f4ecdd]'
+                    : 'text-[#9b8d79] hover:text-[#ebe3d5]'
+                }`}
+              >
+                Blitz (5–6m)
+              </button>
+            </div>
+
             {!canDeploy && (
               <span className="text-xs text-[#e05252]">
-                Select Devastation of Baal & Space Marine to play the Vertical Slice.
+                Select Baal or Macragge & Space Marine to deploy.
               </span>
             )}
+
             <button
               type="button"
               disabled={!canDeploy}

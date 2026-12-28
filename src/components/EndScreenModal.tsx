@@ -41,11 +41,11 @@ export const EndScreenModal: React.FC<EndScreenModalProps> = ({
             victory ? 'text-[#f0c975]' : 'text-[#e05252]'
           }`}
         >
-          {victory ? 'VICTORY · BAAL STANDS' : 'FALLEN IN BATTLE'}
+          {victory ? map.victoryTitle : 'FALLEN IN BATTLE'}
         </h2>
         <p className="mt-2 text-xs text-[#b5a68e]">
           {victory
-            ? `The Alpha Carnifex lies broken on the red sands of ${map.name}.`
+            ? map.victorySubtitle
             : 'Only in death does duty end. Refine your skill doctrine and strike again.'}
         </p>
 
@@ -63,9 +63,9 @@ export const EndScreenModal: React.FC<EndScreenModalProps> = ({
             </div>
           </div>
           <div className="bg-[#12100f] p-3">
-            <div className="text-xs text-[#8f8270]">Wave / Level</div>
+            <div className="text-xs text-[#8f8270]">Act / Level</div>
             <div className="font-mono-tabular mt-0.5 text-lg font-bold text-[#d4a652]">
-              Wave {snapshot.waveNumber} · Lvl {snapshot.level}
+              Act {snapshot.actNumber} · Lvl {snapshot.level}
             </div>
           </div>
           <div className="bg-[#12100f] p-3">
@@ -77,8 +77,14 @@ export const EndScreenModal: React.FC<EndScreenModalProps> = ({
         </div>
 
         <div className="mt-3 text-xs text-[#9b8d79]">
-          Wargear: <span className="text-[#ebe3d5]">{weapon.name}</span> · Allocated Doctrines:{' '}
-          <span className="font-mono-tabular text-[#d4a652]">{snapshot.allocatedCount}</span>
+          Wargear: <span className="text-[#ebe3d5]">{weapon.name}</span>
+          <span aria-hidden="true"> · </span>
+          Doctrines: <span className="font-mono-tabular text-[#d4a652]">{snapshot.allocatedCount}</span>
+          <span aria-hidden="true"> · </span>
+          Hive Mutations:{' '}
+          <span className="font-mono-tabular text-[#c084fc]">
+            {snapshot.activeMutations.length}
+          </span>
         </div>
 
         <div className="mt-6 flex flex-col gap-3 sm:flex-row">
