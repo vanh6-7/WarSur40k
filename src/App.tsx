@@ -80,6 +80,15 @@ const INITIAL_HUD: HudSnapshot = {
   bossPhase: 1,
   damageDealt: 0,
   isManualAim: false,
+  dashCooldown: 0,
+  dashMaxCooldown: 4.5,
+  isDashing: false,
+  ultCooldown: 0,
+  ultMaxCooldown: 42,
+  ultActiveTimer: 0,
+  ultMaxDuration: 5.5,
+  ultName: 'Orbital Barrage',
+  bossBanner: null,
 };
 
 export default function App() {
@@ -301,6 +310,8 @@ export default function App() {
         onTogglePause={() => setScreen((prev) => (prev === 'PAUSED' ? 'PLAYING' : 'PAUSED'))}
         onToggleMute={handleToggleMute}
         onToggleAim={() => engineRef.current?.toggleManualAim()}
+        onTriggerDash={() => engineRef.current?.triggerJumpPackDash()}
+        onTriggerUltimate={() => engineRef.current?.triggerUltimate()}
       />
 
       {/* Interactive PoE-Style Pan/Zoom Skill Graph */}

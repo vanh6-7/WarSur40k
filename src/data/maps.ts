@@ -22,12 +22,12 @@ export const MAPS: MapConfig[] = [
     mutationIntervalSec: 100,
     hasShadowInTheWarp: true,
     theme: {
-      groundBase: '#4d2b1d',
-      groundAlt: '#3b1f14',
-      crackColor: '#25120b',
-      ruinStone: '#38302c',
-      ruinHighlight: '#544943',
-      ambientGlow: 'rgba(185, 28, 28, 0.14)',
+      groundBase: '#8b5235',
+      groundAlt: '#703e27',
+      crackColor: '#4a2616',
+      ruinStone: '#5a4e46',
+      ruinHighlight: '#7c6d63',
+      ambientGlow: 'rgba(185, 28, 28, 0.12)',
       accentColor: '#c9a252',
     },
     waves: [

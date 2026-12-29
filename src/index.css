@@ -18,6 +18,11 @@
     color: #ebe3d5;
     font-family: var(--font-sans);
   }
+
+  canvas {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
 }
 
 .font-display {

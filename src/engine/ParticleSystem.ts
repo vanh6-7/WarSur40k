@@ -1,3 +1,6 @@
+import { BakedSprite, PixelCanvas, spriteLoader } from './SpriteLoader';
+import { getSpaceMarineBodySprite } from './sprites/SpaceMarineBaker';
+
 export interface Particle {
   x: number;
   y: number;
@@ -105,6 +108,88 @@ export interface FloatingText {
   isCrit: boolean;
 }
 
+export interface DashAfterimage {
+  x: number;
+  y: number;
+  jumpHeight: number;
+  flip: 1 | -1;
+  blackRage: boolean;
+  ultActive: boolean;
+  life: number;
+  maxLife: number;
+}
+
+/** Pre-baked crisp pixel-stepped glossy ichor puddles & scorch marks (4 variants per kind) */
+function getPixelDecalSprite(kind: GroundDecal['kind'], variant: number): BakedSprite {
+  const v = ((variant % 4) + 4) % 4;
+  return spriteLoader.getOrBake(`decal_${kind}_v${v}`, () => {
+    const pc = new PixelCanvas(32, 24);
+    const ox = v % 2 === 0 ? 1 : -1;
+    const oy = v >= 2 ? 1 : -1;
+
+    if (kind === 'scorch') {
+      // Stepped pixel blast crater soot
+      pc.ellipse(16, 12, 13, 9, '#2b160e');
+      pc.ellipse(16 + ox, 12 + oy, 10, 7, '#190c08');
+      pc.ellipse(15, 11, 6, 4, '#0c0605');
+      // Jagged outer soot flecks
+      pc.rect(4, 7, 2, 2, '#1f0f09');
+      pc.rect(26, 6, 2, 2, '#1f0f09');
+      pc.rect(6, 17, 2, 2, '#1f0f09');
+      pc.rect(25, 16, 2, 2, '#1f0f09');
+      return { pixelCanvas: pc, anchorX: 16, anchorY: 12 };
+    }
+
+    // Glossy pitch-black/deep-purple Tyranid ichor puddle matching the reference art!
+    const outer =
+      kind === 'ichor_green'
+        ? '#142607'
+        : kind === 'blood'
+          ? '#4a0b12'
+          : '#0a080d';
+    const mid =
+      kind === 'ichor_green'
+        ? '#2d5210'
+        : kind === 'blood'
+          ? '#7f141e'
+          : '#16131c';
+    const rim =
+      kind === 'ichor_green'
+        ? '#84cc16'
+        : kind === 'blood'
+          ? '#dc2626'
+          : '#2f293b';
+    const sheen =
+      kind === 'ichor_green'
+        ? '#d9f99d'
+        : kind === 'blood'
+          ? '#fca5a5'
+          : '#9ca3af';
+
+    // Irregular multi-lobe organic pixel puddle
+    pc.ellipse(15, 12, 11, 7, outer);
+    pc.ellipse(19 + ox, 14 + oy, 8, 5, outer);
+    pc.ellipse(10 - ox, 13, 6, 4, outer);
+    pc.ellipse(15, 12, 8, 5, mid);
+    pc.ellipse(18 + ox, 13 + oy, 5, 3, mid);
+
+    // Subtle rim contour & crisp glossy pixel specular highlights (wet tar/ichor look!)
+    pc.line(10, 17, 20, 18, rim, 1);
+    pc.rect(11, 9, 3, 1, sheen);
+    pc.px(10, 10, sheen);
+    pc.rect(20 + ox, 12 + oy, 2, 1, sheen);
+    pc.px(14, 15, '#e5e7eb');
+
+    // Scattered pixel splatter droplets around puddle
+    pc.rect(3, 11 + oy, 2, 2, outer);
+    pc.rect(27, 9 - oy, 2, 2, outer);
+    pc.px(25, 18, outer);
+    pc.px(7, 6, outer);
+
+    return { pixelCanvas: pc, anchorX: 16, anchorY: 12 };
+  });
+}
+
 export class ParticleSystem {
   public particles: Particle[] = [];
   public casings: ShellCasing[] = [];
@@ -114,6 +199,7 @@ export class ParticleSystem {
   public beams: BeamEffect[] = [];
   public decals: GroundDecal[] = [];
   public floatingTexts: FloatingText[] = [];
+  public afterimages: DashAfterimage[] = [];
   public screenShake = 0;
 
   public reset(): void {
@@ -125,11 +211,120 @@ export class ParticleSystem {
     this.beams = [];
     this.decals = [];
     this.floatingTexts = [];
+    this.afterimages = [];
     this.screenShake = 0;
   }
 
   public addShake(amount: number): void {
-    this.screenShake = Math.min(20, Math.max(this.screenShake, amount));
+    this.screenShake = Math.min(24, Math.max(this.screenShake, amount));
+  }
+
+  public spawnDashAfterimage(
+    x: number,
+    y: number,
+    jumpHeight: number,
+    flip: 1 | -1,
+    blackRage: boolean,
+    ultActive: boolean
+  ): void {
+    this.afterimages.push({
+      x,
+      y,
+      jumpHeight,
+      flip,
+      blackRage,
+      ultActive,
+      life: 0,
+      maxLife: 0.24,
+    });
+    if (this.afterimages.length > 14) {
+      this.afterimages.shift();
+    }
+  }
+
+  public spawnJumpPackBurst(x: number, y: number, dirX: number, dirY: number): void {
+    const backAng = Math.atan2(-dirY, -dirX);
+    for (let i = 0; i < 16; i++) {
+      const a = backAng + (Math.random() - 0.5) * 1.1;
+      const spd = 95 + Math.random() * 190;
+      const isSmoke = i % 4 === 0;
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 10,
+        y: y + (Math.random() - 0.5) * 10,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size: isSmoke ? 8 : i % 2 === 0 ? 4 : 3,
+        color: isSmoke
+          ? '#261e1b'
+          : i % 3 === 0
+            ? '#fffbeb'
+            : i % 2 === 0
+              ? '#facc15'
+              : '#f97316',
+        alpha: isSmoke ? 0.72 : 1,
+        life: 0,
+        maxLife: isSmoke ? 0.34 : 0.16 + Math.random() * 0.12,
+        drag: 0.88,
+        shape: isSmoke ? 'smoke' : 'spark',
+        rotation: a,
+        additive: !isSmoke,
+      });
+    }
+  }
+
+  public spawnBossEntranceBurst(
+    x: number,
+    y: number,
+    color: string,
+    isFinalBoss: boolean
+  ): void {
+    const maxR = isFinalBoss ? 240 : 165;
+    this.addShake(isFinalBoss ? 18 : 11);
+
+    // Dual staggered seismic pixel shockwave rings
+    this.shockwaves.push({
+      x,
+      y,
+      radius: 18,
+      maxRadius: maxR,
+      color,
+      lineWidth: isFinalBoss ? 6 : 4,
+      life: 0,
+      maxLife: 0.55,
+    });
+    this.shockwaves.push({
+      x,
+      y,
+      radius: 10,
+      maxRadius: maxR * 0.65,
+      color: '#fef08a',
+      lineWidth: 4,
+      life: 0,
+      maxLife: 0.36,
+    });
+
+    // Dramatic dark seismic dust + glowing chitin/energy sparks
+    const count = isFinalBoss ? 36 : 22;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+      const spd = 90 + Math.random() * (isFinalBoss ? 250 : 170);
+      const isSpark = i % 2 === 0;
+      this.particles.push({
+        x: x + Math.cos(a) * 14,
+        y: y + Math.sin(a) * 14,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size: isSpark ? 4 : 9,
+        color: isSpark ? (i % 4 === 0 ? '#fef08a' : color) : '#181113',
+        alpha: isSpark ? 1 : 0.78,
+        life: 0,
+        maxLife: isSpark ? 0.36 + Math.random() * 0.24 : 0.52 + Math.random() * 0.25,
+        drag: 0.91,
+        shape: isSpark ? 'spark' : 'smoke',
+        rotation: a,
+        additive: isSpark,
+      });
+    }
   }
 
   public spawnLightning(
@@ -186,14 +381,14 @@ export class ParticleSystem {
               : '#fbbf24';
     const fillColor =
       palette === 'acid'
-        ? 'rgba(132, 204, 22, 0.25)'
+        ? 'rgba(132, 204, 22, 0.22)'
         : palette === 'blood'
-          ? 'rgba(220, 38, 38, 0.3)'
+          ? 'rgba(220, 38, 38, 0.26)'
           : palette === 'plasma'
-            ? 'rgba(56, 189, 248, 0.28)'
+            ? 'rgba(56, 189, 248, 0.24)'
             : palette === 'holy'
-              ? 'rgba(253, 224, 71, 0.28)'
-              : 'rgba(249, 115, 22, 0.32)';
+              ? 'rgba(253, 224, 71, 0.24)'
+              : 'rgba(249, 115, 22, 0.28)';
 
     this.shockwaves.push({
       x,
@@ -202,7 +397,7 @@ export class ParticleSystem {
       maxRadius: radius,
       color: ringColor,
       fillColor,
-      lineWidth: Math.max(2.2, 3.8 * scale),
+      lineWidth: Math.max(2, Math.round(3.5 * scale)),
       life: 0,
       maxLife: 0.24 + Math.min(0.18, scale * 0.06),
     });
@@ -224,9 +419,9 @@ export class ParticleSystem {
             ? ['#f0f9ff', '#7dd3fc', '#0284c7']
             : palette === 'holy'
               ? ['#fefce8', '#fde047', '#d97706']
-              : ['#fffbeb', '#fbbf24', '#f97316', '#dc2626'];
+              : ['#fffbeb', '#facc15', '#f97316', '#dc2626'];
 
-    const count = Math.min(36, Math.floor(12 + scale * 10));
+    const count = Math.min(34, Math.floor(12 + scale * 10));
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = (55 + Math.random() * 205) * Math.sqrt(scale);
@@ -235,11 +430,11 @@ export class ParticleSystem {
         y: y + (Math.random() - 0.5) * 8,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
-        size: (3 + Math.random() * 5.5) * Math.min(1.8, scale),
+        size: Math.max(2, Math.round((3 + Math.random() * 4) * Math.min(1.8, scale))),
         color: coreColors[Math.floor(Math.random() * coreColors.length)],
         alpha: 1,
         life: 0,
-        maxLife: 0.22 + Math.random() * 0.28,
+        maxLife: 0.22 + Math.random() * 0.26,
         drag: 0.9,
         shape: i % 3 === 0 ? 'spark' : 'square',
         rotation: ang,
@@ -247,8 +442,8 @@ export class ParticleSystem {
       });
     }
 
-    // Billowing dark soot smoke plumes
-    const smokeCount = Math.min(10, Math.floor(3 + scale * 3));
+    // Crisp chunky dark pixel smoke blocks
+    const smokeCount = Math.min(9, Math.floor(3 + scale * 3));
     for (let i = 0; i < smokeCount; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = (20 + Math.random() * 65) * Math.sqrt(scale);
@@ -257,11 +452,11 @@ export class ParticleSystem {
         y: y + (Math.random() - 0.5) * radius * 0.3,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd - 14,
-        size: (8 + Math.random() * 10) * Math.min(1.6, scale),
+        size: Math.round((7 + Math.random() * 8) * Math.min(1.6, scale)),
         color: palette === 'acid' ? '#365314' : '#1b1715',
-        alpha: 0.65,
+        alpha: 0.7,
         life: 0,
-        maxLife: 0.45 + Math.random() * 0.35,
+        maxLife: 0.42 + Math.random() * 0.32,
         drag: 0.94,
         shape: 'smoke',
       });
@@ -269,7 +464,7 @@ export class ParticleSystem {
   }
 
   public spawnMuzzleFlash(x: number, y: number, angle: number, heavy = false, plasma = false): void {
-    const count = heavy ? 9 : 6;
+    const count = heavy ? 8 : 5;
     for (let i = 0; i < count; i++) {
       const spread = (Math.random() - 0.5) * 0.55;
       const spd = 120 + Math.random() * 155;
@@ -278,7 +473,7 @@ export class ParticleSystem {
         y,
         vx: Math.cos(angle + spread) * spd,
         vy: Math.sin(angle + spread) * spd,
-        size: heavy ? 4.8 : 3.4,
+        size: heavy ? 4 : 3,
         color: plasma
           ? i % 2 === 0
             ? '#e0f2fe'
@@ -296,7 +491,7 @@ export class ParticleSystem {
       });
     }
 
-    // Eject persistent brass shell casing with physics bounce onto the battlefield!
+    // Eject persistent brass shell casing
     const ejectAngle = angle + Math.PI * 0.52 + (Math.random() - 0.5) * 0.4;
     const ejectSpd = 68 + Math.random() * 52;
     this.casings.push({
@@ -314,7 +509,6 @@ export class ParticleSystem {
       maxLife: 24,
     });
 
-    // Strict performance cap on persistent ground casings
     if (this.casings.length > 140) {
       this.casings.shift();
     }
@@ -328,9 +522,9 @@ export class ParticleSystem {
     bioGreen = false
   ): void {
     const colors = bioGreen
-      ? ['#1a2e05', '#4d7c0f', '#84cc16', '#3b1047']
-      : ['#17091f', '#4a154b', '#6b1d6e', '#9f1239'];
-    const count = isDeath ? 18 : 6;
+      ? ['#142607', '#4d7c0f', '#84cc16', '#2e1040']
+      : ['#0a080d', '#1d1226', '#4a154b', '#9f1239'];
+    const count = isDeath ? 18 : 7;
     for (let i = 0; i < count; i++) {
       const a = angle + (Math.random() - 0.5) * (isDeath ? Math.PI * 2 : 1.15);
       const spd = 65 + Math.random() * (isDeath ? 210 : 120);
@@ -340,7 +534,7 @@ export class ParticleSystem {
         y,
         vx: Math.cos(a) * spd,
         vy: Math.sin(a) * spd,
-        size: isChitinShard ? 4.5 + Math.random() * 3.5 : 2.6 + Math.random() * (isDeath ? 4.2 : 2.6),
+        size: isChitinShard ? 4 : Math.max(2, Math.round(2 + Math.random() * (isDeath ? 3 : 2))),
         color: isChitinShard ? '#3f1d59' : colors[Math.floor(Math.random() * colors.length)],
         alpha: 0.96,
         life: 0,
@@ -356,7 +550,7 @@ export class ParticleSystem {
       this.spawnDecal(
         x,
         y,
-        17 + Math.random() * 14,
+        18 + Math.random() * 14,
         bioGreen ? 'ichor_green' : 'ichor_purple'
       );
     }
@@ -398,7 +592,7 @@ export class ParticleSystem {
         y: y + Math.sin(t) * dist,
         vx: Math.cos(t + 0.4) * (95 + Math.random() * 95),
         vy: Math.sin(t + 0.4) * (95 + Math.random() * 95),
-        size: fiery ? 4.2 : 3.0,
+        size: fiery ? 4 : 3,
         color: fiery ? '#fde047' : i % 2 === 0 ? '#fde68a' : '#fb7185',
         alpha: 1,
         life: 0,
@@ -417,10 +611,10 @@ export class ParticleSystem {
       y,
       radius,
       kind,
-      alpha: kind === 'scorch' ? 0.56 : 0.68,
+      alpha: kind === 'scorch' ? 0.66 : 0.88,
       life: 0,
       maxLife: 24,
-      seed: Math.random() * 100,
+      seed: Math.floor(Math.random() * 1000),
     });
     if (this.decals.length > 160) {
       this.decals.shift();
@@ -444,7 +638,7 @@ export class ParticleSystem {
               ? '#4ade80'
               : kind === 'exec'
                 ? '#f43f5e'
-                : '#f8fafc';
+                : '#ffffff';
     const text =
       kind === 'exec'
         ? 'EXECUTE!'
@@ -460,18 +654,19 @@ export class ParticleSystem {
       vy: kind === 'crit' || kind === 'exec' ? -62 : -44,
       text,
       color,
+      // Press Start 2P is wider/chunkier than sans-serif, so tuned pixel sizes read crisply!
       size:
         kind === 'exec'
-          ? 20
+          ? 14
           : kind === 'crit'
-            ? 22
+            ? 16
             : kind === 'explosion'
-              ? 16
+              ? 13
               : kind === 'bleed'
-                ? 13
-                : 15,
+                ? 10
+                : 12,
       life: 0,
-      maxLife: kind === 'crit' || kind === 'exec' ? 0.85 : 0.6,
+      maxLife: kind === 'crit' || kind === 'exec' ? 0.85 : 0.62,
       isCrit: kind === 'crit' || kind === 'exec',
     });
 
@@ -485,7 +680,6 @@ export class ParticleSystem {
       this.screenShake = Math.max(0, this.screenShake - dt * 36);
     }
 
-    // Update bouncing & persistent brass shell casings
     for (let i = this.casings.length - 1; i >= 0; i--) {
       const c = this.casings[i];
       c.life += dt;
@@ -582,6 +776,13 @@ export class ParticleSystem {
       }
     }
 
+    for (let i = this.afterimages.length - 1; i >= 0; i--) {
+      this.afterimages[i].life += dt;
+      if (this.afterimages[i].life >= this.afterimages[i].maxLife) {
+        this.afterimages.splice(i, 1);
+      }
+    }
+
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       const ft = this.floatingTexts[i];
       ft.life += dt;
@@ -594,259 +795,303 @@ export class ParticleSystem {
     }
   }
 
+  /** Renders fiery translucent Jump Pack dash silhouettes right behind the active Space Marine */
+  public renderAfterimages(ctx: CanvasRenderingContext2D): void {
+    if (this.afterimages.length === 0) return;
+    ctx.imageSmoothingEnabled = false;
+    const marineScale = 1.62;
+    for (const ghost of this.afterimages) {
+      const ratio = 1 - ghost.life / ghost.maxLife;
+      const body = getSpaceMarineBodySprite('', '', ghost.blackRage, 0, true);
+      const dw = Math.round(body.width * marineScale);
+      const dh = Math.round(body.height * marineScale);
+      const ax = Math.round(body.anchorX * marineScale);
+      const ay = Math.round(body.anchorY * marineScale);
+      const gx = Math.round(ghost.x);
+      const gy = Math.round(ghost.y + 20 - ghost.jumpHeight);
+
+      ctx.save();
+      ctx.globalAlpha = ratio * 0.44;
+      ctx.translate(gx, gy);
+      ctx.rotate(ghost.flip * 0.14);
+      if (ghost.flip < 0) ctx.scale(-1, 1);
+      // Crisp glowing white/gold silhouette flash then tinted body
+      ctx.drawImage(ghost.ultActive ? body.flashCanvas : body.canvas, -ax, -ay, dw, dh);
+      ctx.restore();
+
+      // Trailing fiery thruster ember dots behind each ghost
+      ctx.save();
+      ctx.globalAlpha = ratio * 0.72;
+      ctx.fillStyle = ghost.ultActive ? '#fde047' : '#f97316';
+      ctx.fillRect(gx - ghost.flip * 16, gy - 34, 6, 4);
+      ctx.fillStyle = '#fffbeb';
+      ctx.fillRect(gx - ghost.flip * 14, gy - 33, 2, 2);
+      ctx.restore();
+    }
+  }
+
   public renderDecals(ctx: CanvasRenderingContext2D): void {
-    // 1. Ground scorch marks & glossy purple/green Tyranid ichor pools
+    ctx.imageSmoothingEnabled = false;
+
+    // 1. Pre-baked crisp pixel-stepped glossy ichor pools & scorch marks
     for (const d of this.decals) {
       const fade = d.life > d.maxLife - 4 ? (d.maxLife - d.life) / 4 : 1;
+      const sprite = getPixelDecalSprite(d.kind, Math.floor(d.seed));
+      const scale = Math.max(1.2, (d.radius * 2) / sprite.width);
+      const dw = Math.round(sprite.width * scale);
+      const dh = Math.round(sprite.height * scale);
+      const dx = Math.round(d.x - dw / 2);
+      const dy = Math.round(d.y - dh / 2);
+
       ctx.save();
       ctx.globalAlpha = d.alpha * fade;
-      if (d.kind === 'scorch') {
-        const grad = ctx.createRadialGradient(d.x, d.y, 2, d.x, d.y, d.radius);
-        grad.addColorStop(0, 'rgba(10, 6, 5, 0.94)');
-        grad.addColorStop(0.55, 'rgba(26, 13, 8, 0.62)');
-        grad.addColorStop(1, 'rgba(26, 13, 8, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, d.radius, 0, Math.PI * 2);
-        ctx.fill();
-        // Cooling ember glow during first 2.2s
-        if (d.life < 2.2) {
-          ctx.globalAlpha = (1 - d.life / 2.2) * 0.45;
-          ctx.fillStyle = '#ea580c';
-          ctx.beginPath();
-          ctx.arc(d.x, d.y, d.radius * 0.35, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else {
-        const outer =
-          d.kind === 'ichor_green'
-            ? '#1e3a0a'
-            : d.kind === 'blood'
-              ? '#5e0f18'
-              : '#14081a';
-        const inner =
-          d.kind === 'ichor_green'
-            ? '#4d7c0f'
-            : d.kind === 'blood'
-              ? '#991b1b'
-              : '#3b1047';
-        const sheen =
-          d.kind === 'ichor_green'
-            ? 'rgba(163, 230, 53, 0.32)'
-            : d.kind === 'blood'
-              ? 'rgba(248, 113, 113, 0.25)'
-              : 'rgba(168, 85, 247, 0.28)';
+      ctx.drawImage(sprite.canvas, dx, dy, dw, dh);
 
-        ctx.fillStyle = outer;
-        ctx.beginPath();
-        ctx.ellipse(d.x, d.y, d.radius, d.radius * 0.66, d.seed, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = inner;
-        ctx.beginPath();
-        ctx.arc(
-          d.x + Math.cos(d.seed) * d.radius * 0.35,
-          d.y + Math.sin(d.seed) * d.radius * 0.28,
-          d.radius * 0.45,
-          0,
-          Math.PI * 2
-        );
-        ctx.fill();
-
-        // Glossy wet highlight (echoing glossy ichor in screenshot #3!)
-        ctx.fillStyle = sheen;
-        ctx.beginPath();
-        ctx.ellipse(
-          d.x - d.radius * 0.22,
-          d.y - d.radius * 0.16,
-          d.radius * 0.24,
-          d.radius * 0.1,
-          d.seed,
-          0,
-          Math.PI * 2
-        );
-        ctx.fill();
+      // Pixel cooling ember glow on fresh scorch decals
+      if (d.kind === 'scorch' && d.life < 2.2) {
+        ctx.globalAlpha = (1 - d.life / 2.2) * 0.65;
+        ctx.fillStyle = '#ea580c';
+        const er = Math.max(4, Math.round(d.radius * 0.28));
+        ctx.fillRect(Math.round(d.x - er), Math.round(d.y - er * 0.6), er * 2, Math.round(er * 1.2));
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(Math.round(d.x - 2), Math.round(d.y - 2), 4, 4);
       }
       ctx.restore();
     }
 
-    // 2. Persistent Brass Bolter Shell Casings scattered on the red sands!
+    // 2. Crisp pixel brass Bolter shell casings scattered on battlefield
     for (const c of this.casings) {
       const fade = c.life > c.maxLife - 3 ? (c.maxLife - c.life) / 3 : 1;
+      const cx = Math.round(c.x);
+      const cy = Math.round(c.y - c.z);
       ctx.save();
       ctx.globalAlpha = fade;
-      // Tiny shadow under casing when airborne
       if (!c.settled) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-        ctx.fillRect(c.x - 2, c.y, 4, 2);
+        ctx.fillStyle = 'rgba(9, 7, 7, 0.45)';
+        ctx.fillRect(cx - 2, Math.round(c.y), 4, 2);
       }
-      ctx.translate(c.x, c.y - c.z);
-      ctx.rotate(c.rotation);
+      ctx.fillStyle = '#090707';
+      ctx.fillRect(cx - 3, cy - 2, 7, 4);
       ctx.fillStyle = '#ca8a04';
-      ctx.strokeStyle = '#1c1208';
-      ctx.lineWidth = 0.8;
-      ctx.fillRect(-3.2, -1.3, 6.4, 2.6);
-      ctx.strokeRect(-3.2, -1.3, 6.4, 2.6);
-      // Gleaming brass highlight
+      ctx.fillRect(cx - 2, cy - 1, 5, 2);
       ctx.fillStyle = '#fef08a';
-      ctx.fillRect(-2.4, -0.9, 3.6, 1);
+      ctx.fillRect(cx - 2, cy - 1, 2, 1);
       ctx.restore();
     }
   }
 
   public renderVfx(ctx: CanvasRenderingContext2D): void {
-    // 1. Non-additive smoke & chitin gore shards first
+    ctx.imageSmoothingEnabled = false;
+
+    // 1. Crisp non-additive pixel gore, chitin shards & chunky pixel smoke blocks
     for (const p of this.particles) {
       if (p.additive) continue;
+      const px = Math.round(p.x);
+      const py = Math.round(p.y);
+      const sz = Math.max(2, Math.round(p.size / 2) * 2);
       ctx.save();
       ctx.globalAlpha = p.alpha;
-      ctx.fillStyle = p.color;
       if (p.shape === 'smoke') {
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * (1 + (1 - p.alpha) * 0.65), 0, Math.PI * 2);
-        ctx.fill();
+        const s = Math.max(4, Math.round((p.size * (1 + (1 - p.alpha) * 0.5)) / 2) * 2);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(px - s / 2, py - s / 2, s, s);
       } else if (p.shape === 'chitin') {
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.rotation ?? 0);
-        ctx.strokeStyle = '#090707';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(-p.size * 0.6, -p.size * 0.4);
-        ctx.lineTo(p.size * 0.7, 0);
-        ctx.lineTo(-p.size * 0.3, p.size * 0.55);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
+        ctx.fillStyle = '#090707';
+        ctx.fillRect(px - sz / 2 - 1, py - sz / 2 - 1, sz + 2, sz + 2);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(px - sz / 2, py - sz / 2, sz, sz);
       } else {
-        ctx.translate(p.x, p.y);
-        if (p.rotation) ctx.rotate(p.rotation);
-        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(px - sz / 2, py - sz / 2, sz, sz);
       }
       ctx.restore();
     }
 
-    // 2. Additive-Blended Luminous Glow Layer (Slashes, Beams, Lightning, Shockwaves, Fire Sparks!)
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-
+    // 2. Razor-Sharp Multi-Layer Tapered Pixel Crescent Slashes!
     for (const sl of this.slashes) {
-      const progress = sl.life / sl.maxLife;
-      const alpha = Math.max(0, 1 - progress) * (sl.ghost ? 0.6 : 0.9);
+      const progress = Math.min(1, sl.life / sl.maxLife);
+      const fade = Math.max(0, 1 - Math.pow(progress, 1.45));
+      const baseAlpha = fade * (sl.ghost ? 0.7 : 0.96);
+
+      // Dynamic fast sweep reveal: tip shoots across the arc rapidly, tail follows and fades sharply
+      const sweepHead = sl.whirlwind ? 1 : Math.min(1, progress * 3.4);
+      const sweepTail = sl.whirlwind ? 0 : Math.max(0, (progress - 0.22) * 1.15);
+      const fullStart = sl.whirlwind ? progress * 4.2 : sl.angle - sl.arc / 2;
+      const fullEnd = sl.whirlwind ? fullStart + Math.PI * 1.94 : sl.angle + sl.arc / 2;
+      const arcStart = fullStart + (fullEnd - fullStart) * sweepTail;
+      const arcEnd = fullStart + (fullEnd - fullStart) * Math.max(sweepTail + 0.08, sweepHead);
+      const arcSpan = Math.max(0.15, arcEnd - arcStart);
+
+      const segs = Math.max(14, Math.round((arcSpan * sl.radius) / 7));
+      const maxThickness = (sl.fiery ? 22 : sl.whirlwind ? 20 : 16) * (1 - progress * 0.45);
+      const ox = Math.round(sl.x);
+      const oy = Math.round(sl.y);
+
+      // Compute outer & inner crescent ribbon points snapped to crisp 2px pixel grid
+      const outerPts: Array<[number, number]> = [];
+      const innerPts: Array<[number, number]> = [];
+      const corePts: Array<[number, number]> = [];
+
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs; // 0 = trailing tail, 1 = razor leading tip
+        // Asymmetric blade taper: sharp thin tail -> wide meaty crescent -> needle-sharp tip!
+        const taper = sl.whirlwind
+          ? 0.55 + 0.45 * Math.sin(u * Math.PI)
+          : Math.pow(Math.sin(Math.min(1, u * 0.92 + 0.04) * Math.PI), 0.72) * (0.35 + 0.65 * u);
+        const a = arcStart + arcSpan * u;
+        const cos = Math.cos(a);
+        const sin = Math.sin(a);
+        const outerR = sl.radius + (sl.fiery ? 4 : 2);
+        const innerR = Math.max(14, outerR - maxThickness * taper);
+        const coreR = outerR - Math.max(3, maxThickness * taper * 0.34);
+
+        outerPts.push([
+          Math.round((ox + cos * outerR) / 2) * 2,
+          Math.round((oy + sin * outerR) / 2) * 2,
+        ]);
+        innerPts.push([
+          Math.round((ox + cos * innerR) / 2) * 2,
+          Math.round((oy + sin * innerR) / 2) * 2,
+        ]);
+        corePts.push([
+          Math.round((ox + cos * coreR) / 2) * 2,
+          Math.round((oy + sin * coreR) / 2) * 2,
+        ]);
+      }
+
       ctx.save();
-      ctx.translate(sl.x, sl.y);
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = baseAlpha;
 
-      const start = sl.whirlwind ? progress * 3 : sl.angle - sl.arc / 2;
-      const end = sl.whirlwind ? start + Math.PI * 1.92 : sl.angle + sl.arc / 2;
-
+      // Layer A: Pitch-black crisp comic/pixel contrast outline under the crescent!
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.arc(0, 0, sl.radius, start, end);
+      ctx.moveTo(outerPts[0][0], outerPts[0][1]);
+      for (let i = 1; i <= segs; i++) ctx.lineTo(outerPts[i][0], outerPts[i][1]);
+      for (let i = segs; i >= 0; i--) ctx.lineTo(innerPts[i][0], innerPts[i][1]);
       ctx.closePath();
-      const grad = ctx.createRadialGradient(0, 0, sl.radius * 0.25, 0, 0, sl.radius);
-      grad.addColorStop(0, 'rgba(0,0,0,0)');
-      grad.addColorStop(0.55, sl.fiery ? 'rgba(234, 88, 12, 0.38)' : 'rgba(190, 18, 60, 0.34)');
-      grad.addColorStop(1, sl.color);
-      ctx.fillStyle = grad;
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#090707';
+      ctx.stroke();
+
+      // Layer B: Deep crimson / fiery outer crescent body
+      ctx.fillStyle = sl.color;
       ctx.fill();
 
+      // Layer C: Bright inner-edge sheen (golden/rose) along the outer half of the blade
       ctx.beginPath();
-      ctx.arc(0, 0, sl.radius * 0.96, start, end);
-      ctx.strokeStyle = sl.coreColor;
-      ctx.lineWidth = sl.fiery ? 8 : sl.whirlwind ? 6.5 : 5;
-      ctx.lineCap = 'round';
-      ctx.stroke();
+      ctx.moveTo(outerPts[0][0], outerPts[0][1]);
+      for (let i = 1; i <= segs; i++) ctx.lineTo(outerPts[i][0], outerPts[i][1]);
+      for (let i = segs; i >= 0; i--) ctx.lineTo(corePts[i][0], corePts[i][1]);
+      ctx.closePath();
+      ctx.fillStyle = sl.coreColor;
+      ctx.fill();
+
+      // Layer D: White-hot razor leading pixel glint along the cutting edge!
+      ctx.fillStyle = '#ffffff';
+      const gleamStart = Math.floor(segs * 0.32);
+      for (let i = gleamStart; i <= segs; i++) {
+        const [px, py] = outerPts[i];
+        const sz = i > segs - 3 ? 4 : 2;
+        ctx.fillRect(px - Math.floor(sz / 2), py - Math.floor(sz / 2), sz, sz);
+      }
+
       ctx.restore();
     }
 
+    // Pixel-stepped laser & lance beams
     for (const b of this.beams) {
       const alpha = Math.max(0, 1 - b.life / b.maxLife);
+      const dist = Math.hypot(b.x2 - b.x1, b.y2 - b.y1);
+      const steps = Math.max(4, Math.floor(dist / 4));
+      const outerW = Math.max(4, Math.round((b.width * (0.65 + 0.35 * alpha)) / 2) * 2);
+      const coreW = Math.max(2, Math.round((b.width * 0.4 * alpha) / 2) * 2);
+
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = b.color;
-      ctx.lineWidth = b.width * (0.65 + 0.35 * alpha);
-      ctx.beginPath();
-      ctx.moveTo(b.x1, b.y1);
-      ctx.lineTo(b.x2, b.y2);
-      ctx.stroke();
-
-      ctx.strokeStyle = b.coreColor;
-      ctx.lineWidth = Math.max(2.2, b.width * 0.38 * alpha);
-      ctx.beginPath();
-      ctx.moveTo(b.x1, b.y1);
-      ctx.lineTo(b.x2, b.y2);
-      ctx.stroke();
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const bx = Math.round((b.x1 + (b.x2 - b.x1) * t) / 2) * 2;
+        const by = Math.round((b.y1 + (b.y2 - b.y1) * t) / 2) * 2;
+        ctx.fillStyle = b.color;
+        ctx.fillRect(bx - outerW / 2, by - outerW / 2, outerW, outerW);
+        ctx.fillStyle = b.coreColor;
+        ctx.fillRect(bx - coreW / 2, by - coreW / 2, coreW, coreW);
+      }
       ctx.restore();
     }
 
+    // Pixel-stepped jagged lightning arcs
     for (const arc of this.arcs) {
       const alpha = Math.max(0, 1 - arc.life / arc.maxLife);
       ctx.save();
       ctx.globalAlpha = alpha;
       const segments = 6;
       const pts: Array<{ x: number; y: number }> = [];
+      const perpAng = Math.atan2(arc.y2 - arc.y1, arc.x2 - arc.x1) + Math.PI / 2;
       for (let s = 0; s <= segments; s++) {
         const frac = s / segments;
         const bx = arc.x1 + (arc.x2 - arc.x1) * frac;
         const by = arc.y1 + (arc.y2 - arc.y1) * frac;
         const jitter =
           s === 0 || s === segments ? 0 : Math.sin(arc.seed + s * 4.3) * 14;
-        const perpAng = Math.atan2(arc.y2 - arc.y1, arc.x2 - arc.x1) + Math.PI / 2;
         pts.push({
-          x: bx + Math.cos(perpAng) * jitter,
-          y: by + Math.sin(perpAng) * jitter,
+          x: Math.round(bx + Math.cos(perpAng) * jitter),
+          y: Math.round(by + Math.sin(perpAng) * jitter),
         });
       }
-      ctx.strokeStyle = arc.color;
-      ctx.lineWidth = 5;
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      pts.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
-      ctx.stroke();
-
-      ctx.strokeStyle = arc.coreColor;
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      for (let s = 0; s < segments; s++) {
+        const p0 = pts[s];
+        const p1 = pts[s + 1];
+        const segDist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+        const sub = Math.max(3, Math.floor(segDist / 4));
+        for (let k = 0; k <= sub; k++) {
+          const t = k / sub;
+          const lx = Math.round((p0.x + (p1.x - p0.x) * t) / 2) * 2;
+          const ly = Math.round((p0.y + (p1.y - p0.y) * t) / 2) * 2;
+          ctx.fillStyle = arc.color;
+          ctx.fillRect(lx - 3, ly - 3, 6, 6);
+          ctx.fillStyle = arc.coreColor;
+          ctx.fillRect(lx - 1, ly - 1, 2, 2);
+        }
+      }
       ctx.restore();
     }
 
+    // Pixel-stepped shockwave rings
     for (const s of this.shockwaves) {
       const alpha = Math.max(0, 1 - s.life / s.maxLife);
+      const pxSize = Math.max(2, Math.round((s.lineWidth * alpha) / 2) * 2);
+      const steps = Math.max(16, Math.round((2 * Math.PI * s.radius) / Math.max(4, pxSize * 1.4)));
       ctx.save();
       ctx.globalAlpha = alpha;
-      if (s.fillColor) {
-        ctx.fillStyle = s.fillColor;
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
-        ctx.fill();
+      ctx.fillStyle = s.color;
+      for (let i = 0; i < steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const sx = Math.round((s.x + Math.cos(a) * s.radius) / 2) * 2;
+        const sy = Math.round((s.y + Math.sin(a) * s.radius) / 2) * 2;
+        ctx.fillRect(sx - pxSize / 2, sy - pxSize / 2, pxSize, pxSize);
       }
-      ctx.strokeStyle = s.color;
-      ctx.lineWidth = s.lineWidth * alpha;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
-      ctx.stroke();
       ctx.restore();
     }
 
+    // Bright additive-style pixel fire sparks
     for (const p of this.particles) {
       if (!p.additive) continue;
+      const px = Math.round(p.x / 2) * 2;
+      const py = Math.round(p.y / 2) * 2;
+      const sz = Math.max(2, Math.round(p.size / 2) * 2);
       ctx.save();
       ctx.globalAlpha = p.alpha;
       ctx.fillStyle = p.color;
       if (p.shape === 'spark') {
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.rotation ?? 0);
-        ctx.fillRect(-p.size * 1.5, -p.size * 0.45, p.size * 3, p.size * 0.9);
+        const dx = Math.round(Math.cos(p.rotation ?? 0) * sz);
+        const dy = Math.round(Math.sin(p.rotation ?? 0) * sz);
+        ctx.fillRect(px - sz / 2, py - sz / 2, sz, sz);
+        ctx.fillRect(px - dx - 1, py - dy - 1, Math.max(2, sz - 1), Math.max(2, sz - 1));
       } else {
-        ctx.translate(p.x, p.y);
-        if (p.rotation) ctx.rotate(p.rotation);
-        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+        ctx.fillRect(px - sz / 2, py - sz / 2, sz, sz);
       }
       ctx.restore();
     }
-
-    ctx.restore();
   }
 
   public renderFloatingTexts(ctx: CanvasRenderingContext2D): void {
@@ -854,17 +1099,30 @@ export class ParticleSystem {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (const ft of this.floatingTexts) {
-      const alpha = Math.min(1, (1 - ft.life / ft.maxLife) * 1.6);
-      const scale = ft.isCrit && ft.life < 0.14 ? 1 + (0.14 - ft.life) * 2.8 : 1;
+      const alpha = Math.min(1, (1 - ft.life / ft.maxLife) * 1.8);
+      const scale = ft.isCrit && ft.life < 0.14 ? 1 + (0.14 - ft.life) * 2.2 : 1;
+      const fx = Math.round(ft.x);
+      const fy = Math.round(ft.y);
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.translate(ft.x, ft.y);
-      ctx.scale(scale, scale);
-      ctx.font = `800 ${ft.size}px "JetBrains Mono", monospace`;
-      ctx.lineWidth = ft.isCrit ? 5 : 4;
+      ctx.translate(fx, fy);
+      if (scale !== 1) ctx.scale(scale, scale);
+
+      // Authentic retro arcade pixel font matching reference damage numbers!
+      ctx.font = `${ft.size}px "Press Start 2P", monospace`;
+      ctx.lineJoin = 'miter';
+      ctx.miterLimit = 2;
+
+      // Hard 2px black pixel drop-shadow
+      ctx.fillStyle = '#090707';
+      ctx.fillText(ft.text, 2, 2);
+
+      // Thick crisp black pixel outline
+      ctx.lineWidth = ft.isCrit ? 6 : 5;
       ctx.strokeStyle = '#090707';
-      ctx.lineJoin = 'round';
       ctx.strokeText(ft.text, 0, 0);
+
+      // Solid vibrant pixel digit fill
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, 0, 0);
       ctx.restore();

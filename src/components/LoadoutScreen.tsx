@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   Crosshair,
   Shield,
@@ -14,6 +14,28 @@ import { CHARACTERS } from '../data/characters';
 import { getWeaponsForCharacter } from '../data/weapons';
 import { getSkillTree } from '../data/skillTrees';
 import { CharacterId, MapId, PacingMode, RunRecord, WeaponId } from '../types/game';
+import { drawSpaceMarine } from '../engine/SpriteRenderer';
+
+const SpaceMarinePortrait: React.FC<{ weaponId: WeaponId; primaryColor: string; trimColor: string }> = ({
+  weaponId,
+  primaryColor,
+  trimColor,
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const c = canvasRef.current;
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.save();
+    ctx.scale(0.68, 0.68);
+    drawSpaceMarine(ctx, 36, 48, 0, 0, false, weaponId, 0, 0, primaryColor, trimColor, false);
+    ctx.restore();
+  }, [weaponId, primaryColor, trimColor]);
+  return <canvas ref={canvasRef} width={56} height={56} className="h-12 w-12 [image-rendering:pixelated]" />;
+};
 
 interface LoadoutScreenProps {
   selectedMapId: MapId;
@@ -230,13 +252,21 @@ export const LoadoutScreen: React.FC<LoadoutScreenProps> = ({
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <div
-                          className="flex h-12 w-12 shrink-0 items-center justify-center border"
+                          className="flex h-12 w-12 shrink-0 items-center justify-center border overflow-hidden"
                           style={{
-                            backgroundColor: char.primaryColor,
+                            backgroundColor: char.playable ? '#151211' : char.primaryColor,
                             borderColor: char.trimColor,
                           }}
                         >
-                          <Shield className="h-6 w-6" style={{ color: char.trimColor }} />
+                          {char.id === 'space_marine' ? (
+                            <SpaceMarinePortrait
+                              weaponId={selectedWeapon.id}
+                              primaryColor={char.primaryColor}
+                              trimColor={char.trimColor}
+                            />
+                          ) : (
+                            <Shield className="h-6 w-6" style={{ color: char.trimColor }} />
+                          )}
                         </div>
                         <div>
                           <div className="font-display text-base font-bold text-[#f4ecdd]">
@@ -291,13 +321,15 @@ export const LoadoutScreen: React.FC<LoadoutScreenProps> = ({
               </div>
               <div className="mt-2 grid grid-cols-2 gap-y-1.5 text-[#cbbda7]">
                 <span>Move: WASD / Arrows</span>
+                <span>Jump Pack: Space / Shift</span>
+                <span>Ultimate: Q / E</span>
                 <span>Skill Tree: Tab / K</span>
                 <span>Aim Mode: Auto / M Key</span>
                 <span>Pause: Esc</span>
               </div>
               <p className="mt-2.5 border-t border-[#ad8844]/15 pt-2 text-[11px] text-[#9b8d79]">
-                The Hive Mind tracks your damage profile and mutates across 4 Acts. Break Synapse
-                Champions early to stun surrounding broods and claim Relic XP.
+                Vault across swarms with your Mk.VII Jump Pack and charge your Class Ultimate
+                through xenos kills. Break Synapse Champions early to stagger surrounding broods.
               </p>
             </div>
           </section>

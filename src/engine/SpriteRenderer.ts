@@ -1,4 +1,32 @@
 import { EnemyKind, HivePalette, MapConfig, WeaponId } from '../types/game';
+import { BakedSprite, PixelCanvas, spriteLoader } from './SpriteLoader';
+import {
+  getBaalCraterSprite,
+  getBaalDeadTreeSprite,
+  getBaalMudCracksSprite,
+  getBaalRuinsSprite,
+  getBaalWreckSprite,
+  getMacraggeDeadPineSprite,
+  getMacraggeIceCrackSprite,
+  getMacraggeIceCraterSprite,
+  getMacraggeMarbleRuinsSprite,
+  getMacraggeTurretWreckSprite,
+  getPixelGroundTile,
+} from './sprites/TerrainBaker';
+import {
+  getBolterSprite,
+  getChainswordSprite,
+  getJumpPackFlameSprite,
+  getMuzzleFlashSprite,
+  getSpaceMarineBodySprite,
+} from './sprites/SpaceMarineBaker';
+import { bakeTyranidSprite, bakeZoanthropeSprite } from './sprites/TyranidBaker';
+
+export interface SpaceMarineRenderOpts {
+  jumpHeight?: number;
+  isDashing?: boolean;
+  ultActive?: boolean;
+}
 
 export interface TyranidVisualFlags {
   hivePalette: HivePalette;
@@ -12,93 +40,100 @@ export interface TyranidVisualFlags {
   bossPhase?: 1 | 2;
 }
 
-// Deterministic hash for infinite tiled grimdark terrain
+const OUTLINE = '#000000';
+const PIXEL_SCALE = 2;
+
+// Deterministic 2D hash for infinite pixel-tiled terrain
 function hash2d(ix: number, iy: number): number {
   let n = ix * 374761393 + iy * 668265263;
   n = (n ^ (n >> 13)) * 1274126177;
   return ((n ^ (n >> 16)) >>> 0) / 4294967295;
 }
 
-// Cached procedural ground texture pattern per map (created once for 60fps textured ground)
-let cachedTerrainPattern: CanvasPattern | null = null;
-let cachedPatternMapId: string | null = null;
-
-function getTerrainPattern(
+/** Draw a baked sprite snapped to integer coordinates with optional crisp tilt & flip */
+function blitSprite(
   ctx: CanvasRenderingContext2D,
-  map: MapConfig
-): CanvasPattern | null {
-  if (cachedTerrainPattern && cachedPatternMapId === map.id) {
-    return cachedTerrainPattern;
-  }
-  const off = document.createElement('canvas');
-  off.width = 256;
-  off.height = 256;
-  const octx = off.getContext('2d');
-  if (!octx) return null;
+  sprite: BakedSprite,
+  x: number,
+  y: number,
+  scaleX = PIXEL_SCALE,
+  scaleY = PIXEL_SCALE,
+  flash = false,
+  rotation = 0
+): void {
+  const img = flash ? sprite.flashCanvas : sprite.canvas;
+  const dw = Math.round(sprite.width * Math.abs(scaleX));
+  const dh = Math.round(sprite.height * Math.abs(scaleY));
+  const ax = Math.round(sprite.anchorX * Math.abs(scaleX));
+  const ay = Math.round(sprite.anchorY * Math.abs(scaleY));
 
-  octx.fillStyle = map.theme.groundBase;
-  octx.fillRect(0, 0, 256, 256);
-
-  if (map.terrainStyle === 'macragge_polar') {
-    // Wind-scoured cold snow drifts & frosted slate permafrost patches
-    for (let i = 0; i < 68; i++) {
-      const x = hash2d(i, 17) * 256;
-      const y = hash2d(i, 41) * 256;
-      const r = 12 + hash2d(i, 61) * 30;
-      octx.fillStyle =
-        i % 3 === 0
-          ? 'rgba(18, 26, 38, 0.28)'
-          : i % 3 === 1
-            ? 'rgba(148, 175, 204, 0.14)'
-            : 'rgba(82, 108, 138, 0.18)';
-      octx.beginPath();
-      octx.ellipse(x, y, r * 1.25, r * 0.52, -0.22 + hash2d(i, 83) * 0.3, 0, Math.PI * 2);
-      octx.fill();
+  ctx.imageSmoothingEnabled = false;
+  if (scaleX < 0 || scaleY < 0 || Math.abs(rotation) > 0.002) {
+    ctx.save();
+    ctx.translate(Math.round(x), Math.round(y));
+    if (Math.abs(rotation) > 0.002) {
+      ctx.rotate(rotation);
     }
-
-    // Fine frost crystals & slate permafrost grit
-    for (let i = 0; i < 400; i++) {
-      const x = Math.floor(hash2d(i, 109) * 256);
-      const y = Math.floor(hash2d(i, 163) * 256);
-      const sz = hash2d(i, 211) > 0.82 ? 2 : 1;
-      octx.fillStyle =
-        i % 3 === 0
-          ? 'rgba(12, 19, 30, 0.44)'
-          : i % 3 === 1
-            ? 'rgba(203, 223, 244, 0.24)'
-            : 'rgba(65, 86, 110, 0.34)';
-      octx.fillRect(x, y, sz, sz);
+    if (scaleX < 0 || scaleY < 0) {
+      ctx.scale(scaleX < 0 ? -1 : 1, scaleY < 0 ? -1 : 1);
     }
+    ctx.drawImage(img, -ax, -ay, dw, dh);
+    ctx.restore();
   } else {
-    // Baal irradiated crimson desert grit
-    for (let i = 0; i < 65; i++) {
-      const x = hash2d(i, 11) * 256;
-      const y = hash2d(i, 29) * 256;
-      const r = 10 + hash2d(i, 47) * 26;
-      octx.fillStyle = i % 2 === 0 ? 'rgba(42, 20, 12, 0.24)' : 'rgba(110, 62, 38, 0.16)';
-      octx.beginPath();
-      octx.ellipse(x, y, r, r * 0.65, hash2d(i, 71) * Math.PI, 0, Math.PI * 2);
-      octx.fill();
-    }
-
-    for (let i = 0; i < 380; i++) {
-      const x = Math.floor(hash2d(i, 103) * 256);
-      const y = Math.floor(hash2d(i, 151) * 256);
-      const sz = hash2d(i, 199) > 0.8 ? 2 : 1;
-      octx.fillStyle =
-        i % 3 === 0
-          ? 'rgba(24, 11, 7, 0.42)'
-          : i % 3 === 1
-            ? 'rgba(138, 82, 52, 0.28)'
-            : 'rgba(65, 34, 21, 0.32)';
-      octx.fillRect(x, y, sz, sz);
-    }
+    ctx.drawImage(img, Math.round(x) - ax, Math.round(y) - ay, dw, dh);
   }
-
-  cachedTerrainPattern = ctx.createPattern(off, 'repeat');
-  cachedPatternMapId = map.id;
-  return cachedTerrainPattern;
 }
+
+/** Crisp pixel-stepped dashed ring drawn via integer square dots */
+function drawPixelRing(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  color: string,
+  pixelSize = 2,
+  dashStep = 1,
+  phase = 0,
+  yRatio = 1
+): void {
+  const steps = Math.max(16, Math.round((2 * Math.PI * radius) / (pixelSize * 1.45)));
+  ctx.fillStyle = color;
+  for (let i = 0; i < steps; i++) {
+    if (dashStep > 1 && Math.floor(i + phase) % dashStep !== 0) continue;
+    const a = (i / steps) * Math.PI * 2;
+    const px = Math.round(cx + Math.cos(a) * radius);
+    const py = Math.round(cy + Math.sin(a) * radius * yRatio);
+    ctx.fillRect(
+      px - Math.floor(pixelSize / 2),
+      py - Math.floor(pixelSize / 2),
+      pixelSize,
+      pixelSize
+    );
+  }
+}
+
+/** Crisp flat horizontal black ground shadow bar matching classic 16-bit/32-bit grounding */
+function drawPixelShadow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  halfWidth: number,
+  height = 4
+): void {
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  const hw = Math.max(8, Math.round(halfWidth));
+  const hh = Math.max(2, Math.round(height));
+  ctx.fillStyle = OUTLINE;
+  ctx.fillRect(rx - hw, ry, hw * 2, hh);
+  if (hh >= 4) {
+    ctx.fillRect(rx - hw + 6, ry - 2, Math.max(4, (hw - 6) * 2), 2);
+  }
+}
+
+// ============================================================================
+// 1. MAP TERRAIN RENDERER (BAAL DESERT & MACRAGGE POLAR FORTRESS)
+// ============================================================================
 
 export function renderMapTerrain(
   ctx: CanvasRenderingContext2D,
@@ -108,10 +143,99 @@ export function renderMapTerrain(
   viewH: number,
   map: MapConfig
 ): void {
-  if (map.terrainStyle === 'macragge_polar') {
-    renderMacraggeTerrain(ctx, camX, camY, viewW, viewH, map);
-  } else {
-    renderBaalDesertTerrain(ctx, camX, camY, viewW, viewH, map);
+  ctx.imageSmoothingEnabled = false;
+  const tile = getPixelGroundTile(map);
+  const tw = tile.width;
+  const th = tile.height;
+
+  const left = Math.floor(camX - viewW / 2 - 128);
+  const top = Math.floor(camY - viewH / 2 - 128);
+  const right = Math.ceil(camX + viewW / 2 + 128);
+  const bottom = Math.ceil(camY + viewH / 2 + 128);
+
+  const startTileX = Math.floor(left / tw) * tw;
+  const startTileY = Math.floor(top / th) * th;
+
+  for (let ty = startTileY; ty <= bottom; ty += th) {
+    for (let tx = startTileX; tx <= right; tx += tw) {
+      ctx.drawImage(tile, tx, ty);
+    }
+  }
+
+  // Deterministic spacious 32-bit pixel landmarks per cell
+  const cellSize = 164;
+  const cStartX = Math.floor(left / cellSize) - 1;
+  const cEndX = Math.ceil(right / cellSize) + 1;
+  const cStartY = Math.floor(top / cellSize) - 1;
+  const cEndY = Math.ceil(bottom / cellSize) + 1;
+
+  const isMacragge = map.terrainStyle === 'macragge_polar';
+
+  for (let cy = cStartY; cy <= cEndY; cy++) {
+    for (let cx = cStartX; cx <= cEndX; cx++) {
+      const h = hash2d(cx, cy);
+      const h2 = hash2d(cx + 91, cy - 37);
+      const h3 = hash2d(cx - 53, cy + 117);
+      const jitterX = Math.round((h2 - 0.5) * 44);
+      const jitterY = Math.round((h3 - 0.5) * 44);
+      const wx = cx * cellSize + 82 + jitterX;
+      const wy = cy * cellSize + 82 + jitterY;
+      const flip = h3 > 0.5 ? 1 : -1;
+
+      if (isMacragge) {
+        if (h < 0.28) {
+          blitSprite(ctx, getMacraggeIceCrackSprite(h2 > 0.5 ? 1 : 0), wx, wy, flip * 1.8, 1.8);
+        }
+        if (h > 0.962 && (cx !== 0 || cy !== 0)) {
+          blitSprite(ctx, getMacraggeTurretWreckSprite(), wx, wy, flip * 1.8, 1.8);
+        } else if (h > 0.885) {
+          blitSprite(ctx, getMacraggeMarbleRuinsSprite(), wx, wy, 1.75, 1.75);
+        } else if (h < 0.1) {
+          blitSprite(ctx, getMacraggeIceCraterSprite(), wx, wy, 1.8, 1.8);
+        } else if (h > 0.76 && h < 0.815 && (cx !== 0 || cy !== 0)) {
+          blitSprite(ctx, getMacraggeDeadPineSprite(), wx, wy + 18, flip * 1.8, 1.8);
+        } else if (h > 0.68 && h < 0.72) {
+          // Snow-buried Ultramarine barricade
+          const bx = wx - 22;
+          const by = wy - 5;
+          ctx.fillStyle = OUTLINE;
+          ctx.fillRect(bx - 2, by - 2, 46, 14);
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(bx, by, 42, 10);
+          ctx.fillStyle = '#1d4ed8';
+          ctx.fillRect(bx + 13, by + 2, 16, 6);
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillRect(bx + 2, by, 38, 4);
+        }
+      } else {
+        // Devastation of Baal: Natural terracotta clay cracks, craters, dead trees, ruins & Thunderhawk wreck
+        if (h < 0.3) {
+          blitSprite(ctx, getBaalMudCracksSprite(h2 > 0.5 ? 1 : 0), wx, wy, flip * 1.8, 1.8);
+        }
+        if (h > 0.968 && (cx !== 0 || cy !== 0)) {
+          blitSprite(ctx, getBaalWreckSprite(), wx, wy, flip * 1.8, 1.8);
+        } else if (h > 0.895) {
+          blitSprite(ctx, getBaalRuinsSprite(), wx, wy, 1.75, 1.75);
+        } else if (h < 0.115) {
+          blitSprite(ctx, getBaalCraterSprite(h2 > 0.5 ? 1 : 0), wx, wy, 1.85, 1.85);
+        } else if (h > 0.755 && h < 0.815 && (cx !== 0 || cy !== 0)) {
+          blitSprite(ctx, getBaalDeadTreeSprite(), wx, wy + 22, flip * 1.85, 1.85);
+        } else if (h > 0.45 && h < 0.52) {
+          ctx.fillStyle = '#472213';
+          ctx.fillRect(wx - 4, wy, 8, 4);
+          ctx.fillStyle = '#ad704e';
+          ctx.fillRect(wx - 4, wy - 2, 6, 2);
+          if (h3 > 0.72) {
+            ctx.fillStyle = OUTLINE;
+            ctx.fillRect(wx + 18, wy + 10, 8, 8);
+            ctx.fillStyle = '#d6cab8';
+            ctx.fillRect(wx + 20, wy + 12, 4, 4);
+            ctx.fillStyle = OUTLINE;
+            ctx.fillRect(wx + 20, wy + 14, 2, 2);
+          }
+        }
+      }
+    }
   }
 }
 
@@ -126,461 +250,9 @@ export function renderBaalTerrain(
   renderMapTerrain(ctx, camX, camY, viewW, viewH, map);
 }
 
-function renderMacraggeTerrain(
-  ctx: CanvasRenderingContext2D,
-  camX: number,
-  camY: number,
-  viewW: number,
-  viewH: number,
-  map: MapConfig
-): void {
-  const tileSize = 116;
-  const left = camX - viewW / 2 - 80;
-  const top = camY - viewH / 2 - 80;
-
-  const pattern = getTerrainPattern(ctx, map);
-  ctx.fillStyle = pattern ?? map.theme.groundBase;
-  ctx.fillRect(left, top, viewW + 160, viewH + 160);
-
-  const startX = Math.floor(left / tileSize) - 1;
-  const endX = Math.ceil((camX + viewW / 2 + 80) / tileSize) + 1;
-  const startY = Math.floor(top / tileSize) - 1;
-  const endY = Math.ceil((camY + viewH / 2 + 80) / tileSize) + 1;
-
-  for (let ty = startY; ty <= endY; ty++) {
-    for (let tx = startX; tx <= endX; tx++) {
-      const h = hash2d(tx, ty);
-      const h2 = hash2d(tx + 97, ty - 41);
-      const h3 = hash2d(tx - 61, ty + 127);
-      const wx = tx * tileSize;
-      const wy = ty * tileSize;
-
-      // Cracked blue-black glacial fissures with frost rim
-      if (h < 0.34) {
-        ctx.strokeStyle = 'rgba(10, 18, 30, 0.72)';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.moveTo(wx + 12, wy + 22);
-        ctx.lineTo(wx + 52, wy + 40);
-        ctx.lineTo(wx + 94, wy + 28);
-        ctx.moveTo(wx + 52, wy + 40);
-        ctx.lineTo(wx + 66, wy + 86);
-        ctx.lineTo(wx + 88, wy + 102);
-        ctx.stroke();
-
-        ctx.strokeStyle = 'rgba(147, 197, 253, 0.24)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(wx + 13, wy + 21);
-        ctx.lineTo(wx + 53, wy + 39);
-        ctx.lineTo(wx + 95, wy + 27);
-        ctx.stroke();
-      }
-
-      // === LANDMARK A: Shattered Polar Defence Turret Wreck (Ultramarines Bastion) ===
-      if (h > 0.962 && (tx !== 0 || ty !== 0)) {
-        const cx = wx + 58;
-        const cy = wy + 58;
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate((h2 - 0.5) * 1.8);
-
-        // Frozen scorch & snow drift bank
-        const drift = ctx.createRadialGradient(-10, 6, 4, -8, 6, 54);
-        drift.addColorStop(0, 'rgba(12, 20, 32, 0.7)');
-        drift.addColorStop(1, 'rgba(12, 20, 32, 0)');
-        ctx.fillStyle = drift;
-        ctx.beginPath();
-        ctx.ellipse(-8, 6, 54, 28, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Shattered octagonal turret housing (Ultramarine cobalt-slate)
-        ctx.fillStyle = '#1e3557';
-        ctx.strokeStyle = '#090e17';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(-26, -18);
-        ctx.lineTo(22, -20);
-        ctx.lineTo(30, 0);
-        ctx.lineTo(20, 20);
-        ctx.lineTo(-24, 18);
-        ctx.lineTo(-32, -2);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        // Broken twin autocannon barrels protruding into snow
-        ctx.fillStyle = '#334155';
-        ctx.fillRect(20, -10, 26, 6);
-        ctx.strokeRect(20, -10, 26, 6);
-        ctx.fillRect(18, 3, 20, 6);
-        ctx.strokeRect(18, 3, 20, 6);
-
-        // Gold Ultramar trim plate + snow drift cap
-        ctx.fillStyle = '#b48a3e';
-        ctx.fillRect(-10, -12, 16, 4);
-        ctx.fillStyle = 'rgba(226, 238, 250, 0.55)';
-        ctx.beginPath();
-        ctx.ellipse(-12, -8, 18, 8, -0.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-      // === LANDMARK B: Shattered Grey Marble Fortress Slabs & Snow-Capped Gothic Columns ===
-      else if (h > 0.875) {
-        // Drop shadow
-        ctx.fillStyle = 'rgba(6, 12, 20, 0.36)';
-        ctx.fillRect(wx + 14, wy + 18, 82, 58);
-
-        // Cold grey marble slab
-        ctx.fillStyle = map.theme.ruinStone;
-        ctx.strokeStyle = '#111824';
-        ctx.lineWidth = 2;
-        ctx.fillRect(wx + 10, wy + 12, 80, 56);
-        ctx.strokeRect(wx + 10, wy + 12, 80, 56);
-
-        // Frosted top bevel
-        ctx.fillStyle = map.theme.ruinHighlight;
-        ctx.fillRect(wx + 12, wy + 14, 76, 5);
-        ctx.fillStyle = '#252f3d';
-        ctx.fillRect(wx + 12, wy + 62, 76, 4);
-
-        // Marble tile seam + diagonal fracture
-        ctx.strokeStyle = '#16202e';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(wx + 50, wy + 12);
-        ctx.lineTo(wx + 50, wy + 68);
-        ctx.moveTo(wx + 10, wy + 40);
-        ctx.lineTo(wx + 90, wy + 40);
-        ctx.moveTo(wx + 24, wy + 14);
-        ctx.lineTo(wx + 62, wy + 54);
-        ctx.stroke();
-
-        // Drifted snow wedge along north edge of slab
-        ctx.fillStyle = 'rgba(214, 229, 245, 0.32)';
-        ctx.beginPath();
-        ctx.moveTo(wx + 10, wy + 12);
-        ctx.lineTo(wx + 66, wy + 12);
-        ctx.lineTo(wx + 40, wy + 24);
-        ctx.lineTo(wx + 10, wy + 22);
-        ctx.closePath();
-        ctx.fill();
-
-        // Snow-dusted fluted Gothic column stump
-        if (h2 > 0.45) {
-          const px = wx + 30;
-          const py = wy + 34;
-          ctx.fillStyle = 'rgba(7, 13, 22, 0.46)';
-          ctx.beginPath();
-          ctx.moveTo(px - 10, py + 8);
-          ctx.lineTo(px + 30, py + 24);
-          ctx.lineTo(px + 38, py + 8);
-          ctx.lineTo(px + 6, py - 8);
-          ctx.closePath();
-          ctx.fill();
-
-          ctx.fillStyle = '#64748b';
-          ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(px, py, 14, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-
-          ctx.strokeStyle = '#60a5fa';
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.arc(px, py, 10, 0, Math.PI * 2);
-          ctx.stroke();
-
-          // Snow cap on column
-          ctx.fillStyle = 'rgba(226, 238, 250, 0.72)';
-          ctx.beginPath();
-          ctx.arc(px - 2.5, py - 2.5, 7, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      // === LANDMARK C: Shattered Black-Ice Patch / Frozen Crater ===
-      else if (h < 0.095) {
-        const cx = wx + 58;
-        const cy = wy + 58;
-        const r = 24 + h2 * 22;
-        const iceGrad = ctx.createRadialGradient(cx - 4, cy - 4, 3, cx, cy, r);
-        iceGrad.addColorStop(0, '#0c1828');
-        iceGrad.addColorStop(0.65, '#172d47');
-        iceGrad.addColorStop(1, 'rgba(56, 189, 248, 0.14)');
-        ctx.fillStyle = iceGrad;
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, r, r * 0.74, h3 * Math.PI, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Crisp glacial shatter lines inside ice patch
-        ctx.strokeStyle = 'rgba(186, 230, 253, 0.38)';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        for (let k = 0; k < 5; k++) {
-          const a = (k * Math.PI * 2) / 5 + h2;
-          ctx.moveTo(cx, cy);
-          ctx.lineTo(cx + Math.cos(a) * r * 0.82, cy + Math.sin(a) * r * 0.62);
-        }
-        ctx.stroke();
-      }
-      // === LANDMARK D: Snow-Buried Barricade & Frost Rocks ===
-      else if (h > 0.74 && h < 0.79) {
-        const bx = wx + 36;
-        const by = wy + 56;
-        ctx.fillStyle = 'rgba(8, 13, 22, 0.4)';
-        ctx.fillRect(bx + 3, by + 5, 42, 12);
-        ctx.fillStyle = '#334155';
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 1.8;
-        ctx.fillRect(bx, by, 40, 10);
-        ctx.strokeRect(bx, by, 40, 10);
-        // Ultramarine stripe + frost top
-        ctx.fillStyle = '#2563eb';
-        ctx.fillRect(bx + 12, by + 2, 16, 6);
-        ctx.fillStyle = 'rgba(226, 238, 250, 0.65)';
-        ctx.fillRect(bx + 2, by, 36, 3);
-      }
-      // === Subtle Snow Drifts & Frozen Chitin Shards ===
-      else if (h > 0.42 && h < 0.54) {
-        ctx.fillStyle = 'rgba(203, 223, 244, 0.18)';
-        ctx.beginPath();
-        ctx.ellipse(wx + 34 + h2 * 40, wy + 34 + h3 * 40, 16, 5, -0.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  }
-}
-
-function renderBaalDesertTerrain(
-  ctx: CanvasRenderingContext2D,
-  camX: number,
-  camY: number,
-  viewW: number,
-  viewH: number,
-  map: MapConfig
-): void {
-  const tileSize = 112;
-  const left = camX - viewW / 2 - 80;
-  const top = camY - viewH / 2 - 80;
-
-  const pattern = getTerrainPattern(ctx, map);
-  ctx.fillStyle = pattern ?? map.theme.groundBase;
-  ctx.fillRect(left, top, viewW + 160, viewH + 160);
-
-  const startX = Math.floor(left / tileSize) - 1;
-  const endX = Math.ceil((camX + viewW / 2 + 80) / tileSize) + 1;
-  const startY = Math.floor(top / tileSize) - 1;
-  const endY = Math.ceil((camY + viewH / 2 + 80) / tileSize) + 1;
-
-  for (let ty = startY; ty <= endY; ty++) {
-    for (let tx = startX; tx <= endX; tx++) {
-      const h = hash2d(tx, ty);
-      const h2 = hash2d(tx + 91, ty - 37);
-      const h3 = hash2d(tx - 53, ty + 117);
-      const wx = tx * tileSize;
-      const wy = ty * tileSize;
-
-      // Cracked desert clay fissures
-      if (h < 0.3) {
-        ctx.strokeStyle = 'rgba(26, 12, 8, 0.62)';
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.moveTo(wx + 14, wy + 24);
-        ctx.lineTo(wx + 48, wy + 42);
-        ctx.lineTo(wx + 86, wy + 34);
-        ctx.moveTo(wx + 48, wy + 42);
-        ctx.lineTo(wx + 58, wy + 82);
-        ctx.lineTo(wx + 74, wy + 96);
-        ctx.stroke();
-      }
-
-      // === LANDMARK A: Crashed Imperial Aircraft Wreckage (Thunderhawk Wing) ===
-      if (h > 0.968 && (tx !== 0 || ty !== 0)) {
-        const cx = wx + 56;
-        const cy = wy + 56;
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate((h2 - 0.5) * 1.4);
-
-        const skid = ctx.createRadialGradient(-28, 8, 4, -20, 6, 62);
-        skid.addColorStop(0, 'rgba(12, 8, 6, 0.72)');
-        skid.addColorStop(1, 'rgba(12, 8, 6, 0)');
-        ctx.fillStyle = skid;
-        ctx.beginPath();
-        ctx.ellipse(-22, 6, 62, 26, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-        ctx.beginPath();
-        ctx.moveTo(-40, 14);
-        ctx.lineTo(42, 4);
-        ctx.lineTo(30, 26);
-        ctx.lineTo(-46, 28);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.fillStyle = '#332d2b';
-        ctx.strokeStyle = '#0e0b0a';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(-42, -8);
-        ctx.lineTo(38, -22);
-        ctx.lineTo(46, 2);
-        ctx.lineTo(14, 16);
-        ctx.lineTo(-38, 18);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = '#7f1d1d';
-        ctx.beginPath();
-        ctx.moveTo(-12, -13);
-        ctx.lineTo(8, -16);
-        ctx.lineTo(14, 14);
-        ctx.lineTo(-8, 16);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.strokeStyle = '#6e6258';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(-36, -6);
-        ctx.lineTo(34, -18);
-        ctx.stroke();
-        ctx.fillStyle = '#9a7b3e';
-        ctx.fillRect(0, -4, 6, 6);
-        ctx.restore();
-      }
-      // === LANDMARK B: Shattered Imperial Gothic Column & Stone Slabs ===
-      else if (h > 0.885) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-        ctx.fillRect(wx + 14, wy + 18, 78, 56);
-
-        ctx.fillStyle = map.theme.ruinStone;
-        ctx.strokeStyle = '#14100e';
-        ctx.lineWidth = 2;
-        ctx.fillRect(wx + 10, wy + 12, 76, 54);
-        ctx.strokeRect(wx + 10, wy + 12, 76, 54);
-        ctx.fillStyle = map.theme.ruinHighlight;
-        ctx.fillRect(wx + 12, wy + 14, 72, 5);
-        ctx.fillStyle = '#25201d';
-        ctx.fillRect(wx + 12, wy + 60, 72, 4);
-        ctx.strokeStyle = '#181311';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(wx + 48, wy + 12);
-        ctx.lineTo(wx + 48, wy + 66);
-        ctx.moveTo(wx + 10, wy + 39);
-        ctx.lineTo(wx + 86, wy + 39);
-        ctx.stroke();
-
-        if (h2 > 0.48) {
-          const px = wx + 28;
-          const py = wy + 30;
-          ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
-          ctx.beginPath();
-          ctx.moveTo(px - 10, py + 8);
-          ctx.lineTo(px + 28, py + 24);
-          ctx.lineTo(px + 38, py + 8);
-          ctx.lineTo(px + 6, py - 8);
-          ctx.closePath();
-          ctx.fill();
-
-          ctx.fillStyle = '#4f4640';
-          ctx.strokeStyle = '#120e0d';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(px, py, 14, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.strokeStyle = '#9a7b3e';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.arc(px, py, 10.5, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.fillStyle = '#6b6058';
-          ctx.beginPath();
-          ctx.arc(px - 2, py - 2, 6, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      // === LANDMARK C: Artillery Shell Craters ===
-      else if (h < 0.085) {
-        const cx = wx + 56;
-        const cy = wy + 56;
-        const r = 24 + h2 * 20;
-        ctx.fillStyle = '#633824';
-        ctx.beginPath();
-        ctx.ellipse(cx + 2, cy + 3, r + 4, (r + 4) * 0.72, 0, 0, Math.PI * 2);
-        ctx.fill();
-        const cGrad = ctx.createRadialGradient(cx - 3, cy - 3, 2, cx, cy, r);
-        cGrad.addColorStop(0, '#140906');
-        cGrad.addColorStop(0.65, '#2b150d');
-        cGrad.addColorStop(1, '#422216');
-        ctx.fillStyle = cGrad;
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, r, r * 0.72, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#75442d';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, r, r * 0.72, 0, 0.25, Math.PI * 0.92);
-        ctx.stroke();
-      }
-      // === LANDMARK D: Scorched Dead Desert Tree & Bones ===
-      else if (h > 0.76 && h < 0.805) {
-        const txp = wx + 52;
-        const typ = wy + 78;
-        ctx.strokeStyle = 'rgba(0,0,0,0.36)';
-        ctx.lineWidth = 6;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(txp, typ);
-        ctx.lineTo(txp + 28, typ + 8);
-        ctx.stroke();
-
-        ctx.strokeStyle = '#1b110d';
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.moveTo(txp, typ);
-        ctx.lineTo(txp - 4, typ - 28);
-        ctx.lineTo(txp - 20, typ - 48);
-        ctx.moveTo(txp - 4, typ - 28);
-        ctx.lineTo(txp + 14, typ - 52);
-        ctx.moveTo(txp + 5, typ - 38);
-        ctx.lineTo(txp + 24, typ - 40);
-        ctx.stroke();
-        ctx.strokeStyle = '#3b261c';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(txp - 1, typ - 2);
-        ctx.lineTo(txp - 5, typ - 28);
-        ctx.lineTo(txp + 12, typ - 50);
-        ctx.stroke();
-      }
-      // === Subtle Pebbles & Scattered Skulls ===
-      else if (h > 0.42 && h < 0.52) {
-        ctx.fillStyle = '#29150d';
-        ctx.fillRect(wx + 24 + h2 * 36, wy + 22 + h3 * 36, 7, 4);
-        ctx.fillStyle = '#6b3e29';
-        ctx.fillRect(wx + 24 + h2 * 36, wy + 21 + h3 * 36, 5, 2);
-        if (h3 > 0.72) {
-          const sx = wx + 72;
-          const sy = wy + 68;
-          ctx.fillStyle = '#bfb39e';
-          ctx.strokeStyle = '#1a120e';
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.arc(sx, sy, 3.8, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-      }
-    }
-  }
-}
+// ============================================================================
+// 2. SPACE MARINE RENDERER (ORIGINAL FULL-BODY 4-FRAME ANIMATED ASTARTES)
+// ============================================================================
 
 export function drawSpaceMarine(
   ctx: CanvasRenderingContext2D,
@@ -594,236 +266,171 @@ export function drawSpaceMarine(
   attackRecoil: number,
   primaryColor: string,
   trimColor: string,
-  blackRage: boolean
+  blackRage: boolean,
+  opts: SpaceMarineRenderOpts = {}
 ): void {
-  ctx.save();
-  ctx.translate(x, y);
-
+  const rx = Math.round(x);
+  const ry = Math.round(y);
   const flip = Math.cos(facingAngle) < 0 ? -1 : 1;
-  const strideWave = isMoving ? Math.sin(animTime * 13.5) : 0;
-  const bob = isMoving ? Math.abs(strideWave) * -2.6 : Math.sin(animTime * 3.5) * 0.8;
-  const legStride = strideWave * 6;
+  const jumpHeight = Math.round(opts.jumpHeight ?? 0);
+  const isDashing = Boolean(opts.isDashing);
+  const ultActive = Boolean(opts.ultActive);
 
-  // Ground contact shadow
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-  ctx.beginPath();
-  ctx.ellipse(0, 18, 19, 7.5, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // Crisp 4-frame full-body armored leg stride (or tucked airborne Jump Pack pose!)
+  const strideFrame: 0 | 1 | 2 | 3 = isMoving
+    ? ((Math.floor(animTime * 11) % 4) as 0 | 1 | 2 | 3)
+    : 0;
+  const hop = isDashing
+    ? 0
+    : isMoving
+      ? strideFrame === 1 || strideFrame === 3
+        ? -2
+        : 0
+      : Math.floor(animTime * 2.3) % 2 === 0
+        ? 0
+        : -1;
 
-  // Black Rage / Berserk crimson aura
-  if (blackRage) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = 'rgba(220, 38, 38, 0.65)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, 26 + Math.sin(animTime * 14) * 2.5, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+  const footY = ry + 20;
+  // Shadow shrinks slightly as Space Marine vaults into the air with Jump Pack
+  const shadowShrink = Math.max(0.55, 1 - jumpHeight * 0.014);
+  drawPixelShadow(ctx, rx, footY - 1, Math.round(22 * shadowShrink), 4);
+
+  // Ultimate Blazing Imperial Aura (Golden for Bolter Barrage, Crimson-Gold for Bladestorm)
+  if (ultActive) {
+    const pulse = (Math.floor(animTime * 14) % 2) * 3;
+    const isMelee = weaponId !== 'bolter';
+    drawPixelRing(
+      ctx,
+      rx,
+      footY - 4,
+      34 + pulse,
+      isMelee ? '#ef4444' : '#facc15',
+      3,
+      2,
+      animTime * 18,
+      0.55
+    );
+    drawPixelRing(
+      ctx,
+      rx,
+      footY - 4,
+      24,
+      isMelee ? '#fde047' : '#fffbeb',
+      2,
+      3,
+      -animTime * 14,
+      0.55
+    );
   }
 
+  // Black Rage crimson pixel aura
+  if (blackRage) {
+    const r = 29 + (Math.floor(animTime * 10) % 2) * 2;
+    drawPixelRing(ctx, rx, ry + 2, r, '#ef4444', 3, 2, animTime * 14, 0.72);
+  }
+
+  // Full-body 38x42 pixel Space Marine (with Jump Pack + complete Mk.VII armored legs & boots)
+  const marineScale = 1.62;
+  const squashX = isDashing
+    ? 1.06
+    : isMoving && (strideFrame === 1 || strideFrame === 3)
+      ? 1.02
+      : 1.0;
+  const squashY = isDashing
+    ? 0.96
+    : isMoving && (strideFrame === 1 || strideFrame === 3)
+      ? 0.98
+      : 1.0;
+  const recoilKickX = weaponId === 'bolter' ? -flip * Math.round(attackRecoil * 3) : 0;
+  const bodyY = footY + hop - jumpHeight;
+  const dashTilt = isDashing ? flip * 0.14 : 0;
+
+  // Roaring Mk.VII Jump Pack exhaust jet flames blasting behind nozzles while dashing!
+  if (isDashing || jumpHeight > 3) {
+    const flameFrame: 0 | 1 = Math.floor(animTime * 28) % 2 === 0 ? 0 : 1;
+    const flame = getJumpPackFlameSprite(flameFrame);
+    blitSprite(
+      ctx,
+      flame,
+      rx - flip * 16,
+      bodyY - 40,
+      flip * 1.55,
+      1.55,
+      false,
+      flip * 0.25
+    );
+  }
+
+  const body = getSpaceMarineBodySprite(
+    primaryColor,
+    trimColor,
+    blackRage,
+    strideFrame,
+    isDashing || jumpHeight > 4
+  );
+  blitSprite(
+    ctx,
+    body,
+    rx + recoilKickX,
+    bodyY,
+    flip * marineScale * squashX,
+    marineScale * squashY,
+    hitFlash > 0,
+    dashTilt
+  );
+
+  // Articulated Hand-Pixeled Weapon (Mk.Vb Godwyn Bolter or Mk.IV Spinning Chainsword)
+  const wScale = 1.56;
   ctx.save();
-  ctx.scale(flip, 1);
-  ctx.translate(0, bob);
-
-  const armorBase = hitFlash > 0 ? '#ffffff' : blackRage ? '#22181c' : primaryColor;
-  const armorDark = hitFlash > 0 ? '#e5e7eb' : blackRage ? '#100b0d' : '#0f2757';
-  const armorHighlight = hitFlash > 0 ? '#ffffff' : blackRage ? '#4c2530' : '#4a80e8';
-  const goldBase = hitFlash > 0 ? '#ffffff' : trimColor;
-  const goldBright = hitFlash > 0 ? '#ffffff' : '#f8df96';
-
-  ctx.strokeStyle = '#090707';
-  ctx.lineWidth = 2.4;
-  ctx.lineJoin = 'round';
-
-  // === 1. MK.VII POWER PACK ===
-  ctx.fillStyle = armorDark;
-  ctx.fillRect(-18, -15, 11, 20);
-  ctx.strokeRect(-18, -15, 11, 20);
-  ctx.fillStyle = '#2d292a';
-  ctx.beginPath();
-  ctx.arc(-15, -16, 4.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = blackRage ? '#f97316' : '#60a5fa';
-  ctx.fillRect(-16.5, -17, 3, 2);
-  ctx.fillStyle = armorBase;
-  ctx.fillRect(-16, -12, 4, 14);
-
-  // === 2. BACK PAULDRON ===
-  ctx.fillStyle = armorDark;
-  ctx.beginPath();
-  ctx.arc(9, -7, 8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.strokeStyle = goldBase;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(9, -7, 6.5, -Math.PI * 0.6, Math.PI * 0.4);
-  ctx.stroke();
-
-  // === 3. HEAVY CERAMITE GREAVES ===
-  ctx.strokeStyle = '#090707';
-  ctx.lineWidth = 2.3;
-  ctx.fillStyle = armorDark;
-  ctx.fillRect(-8 - legStride * 0.5, 6, 8, 12);
-  ctx.strokeRect(-8 - legStride * 0.5, 6, 8, 12);
-  ctx.fillStyle = armorBase;
-  ctx.fillRect(1 + legStride * 0.5, 6, 8, 12);
-  ctx.strokeRect(1 + legStride * 0.5, 6, 8, 12);
-  ctx.fillStyle = armorHighlight;
-  ctx.fillRect(3 + legStride * 0.5, 8, 4, 4);
-
-  // === 4. TORSO CUIRASS & BELT BUCKLE ===
-  ctx.fillStyle = armorBase;
-  ctx.fillRect(-10, -11, 20, 19);
-  ctx.strokeRect(-10, -11, 20, 19);
-  ctx.fillStyle = armorHighlight;
-  ctx.fillRect(-8, -9, 14, 4);
-  ctx.fillStyle = '#181514';
-  ctx.fillRect(-10, 4, 20, 4);
-  ctx.fillStyle = goldBase;
-  ctx.fillRect(-2.5, 4, 5, 4);
-
-  // Golden Imperialis Aquila Wings
-  ctx.fillStyle = goldBase;
-  ctx.fillRect(-7, -5, 14, 3.5);
-  ctx.fillStyle = goldBright;
-  ctx.fillRect(-3, -7, 6, 5.5);
-
-  // Purity Seal
-  ctx.fillStyle = '#b91c1c';
-  ctx.beginPath();
-  ctx.arc(-5, 3, 3.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#efe3cc';
-  ctx.fillRect(-6.5, 5.5, 3.2, 8 + Math.sin(animTime * 10) * 1.4);
-
-  // === 5. MASSIVE FRONT SHOULDER PAULDRON ===
-  ctx.fillStyle = armorBase;
-  ctx.strokeStyle = '#090707';
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.arc(-9.5, -6.5, 9.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = armorHighlight;
-  ctx.beginPath();
-  ctx.arc(-10.5, -9.5, 4.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = goldBase;
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.arc(-9.5, -6.5, 7.6, Math.PI * 0.65, Math.PI * 1.95);
-  ctx.stroke();
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(-11.5, -7, 4, 2);
-
-  // === 6. MK.VII AQUILA HELMET ===
-  ctx.strokeStyle = '#090707';
-  ctx.lineWidth = 2.4;
-  ctx.fillStyle = armorBase;
-  ctx.beginPath();
-  ctx.arc(1.5, -16, 8.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = armorHighlight;
-  ctx.beginPath();
-  ctx.ellipse(-0.5, -19.5, 4.5, 2.2, -0.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = goldBright;
-  ctx.fillRect(-1.5, -24, 6.5, 3);
-  ctx.fillStyle = blackRage ? '#f97316' : '#ef4444';
-  ctx.fillRect(2.5, -17.2, 6, 2.8);
-  ctx.fillStyle = '#fecaca';
-  ctx.fillRect(4.5, -17, 2.2, 1.3);
-  ctx.fillStyle = '#1f2937';
-  ctx.fillRect(3.5, -13, 5, 3.5);
-  ctx.fillStyle = '#9ca3af';
-  ctx.fillRect(4.5, -12, 1, 2);
-  ctx.fillRect(6.5, -12, 1, 2);
-
-  ctx.restore();
-
-  // === 7. ARTICULATED WEAPON ===
-  ctx.save();
-  ctx.translate(0, -1 + bob);
+  ctx.imageSmoothingEnabled = false;
+  ctx.translate(rx + recoilKickX + flip * 4, bodyY - 33);
   ctx.rotate(facingAngle);
-  const kick = attackRecoil * 6.5;
+  if (flip < 0) {
+    ctx.scale(1, -1);
+  }
 
   if (weaponId === 'bolter') {
-    ctx.translate(8 - kick, 3);
-    ctx.fillStyle = '#18181b';
-    ctx.strokeStyle = '#090707';
-    ctx.lineWidth = 2.2;
-    ctx.fillRect(0, -5.5, 23, 10);
-    ctx.strokeRect(0, -5.5, 23, 10);
-    ctx.fillStyle = '#991b1b';
-    ctx.fillRect(2, -4.5, 15, 4.5);
-    ctx.fillStyle = '#d4a652';
-    ctx.fillRect(6, -1.5, 6, 3.2);
-    ctx.fillStyle = '#27272a';
-    ctx.fillRect(10, 4.5, 5.5, 6.5);
-    ctx.strokeRect(10, 4.5, 5.5, 6.5);
-    ctx.fillStyle = '#71717a';
-    ctx.fillRect(23, -3.8, 5, 5.5);
+    const kick = Math.round(attackRecoil * 6);
+    const bolter = getBolterSprite();
+    ctx.drawImage(
+      hitFlash > 0 ? bolter.flashCanvas : bolter.canvas,
+      Math.round(-6 - kick),
+      Math.round(-bolter.anchorY * wScale + 1),
+      Math.round(bolter.width * wScale),
+      Math.round(bolter.height * wScale)
+    );
 
-    if (attackRecoil > 0.48) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const glow = ctx.createRadialGradient(32, -1, 2, 32, -1, 34);
-      glow.addColorStop(0, 'rgba(255, 251, 235, 0.95)');
-      glow.addColorStop(0.35, 'rgba(251, 146, 60, 0.65)');
-      glow.addColorStop(1, 'rgba(234, 88, 12, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(32, -1, 34, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#fffbeb';
-      ctx.beginPath();
-      ctx.moveTo(27, -1);
-      ctx.lineTo(48, -9);
-      ctx.lineTo(40, -2);
-      ctx.lineTo(54, -1);
-      ctx.lineTo(40, 1);
-      ctx.lineTo(48, 8);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+    if (attackRecoil > 0.42) {
+      const flash = getMuzzleFlashSprite();
+      ctx.drawImage(
+        flash.canvas,
+        Math.round(-6 - kick + bolter.width * wScale - 5),
+        Math.round(-flash.anchorY * wScale + 1),
+        Math.round(flash.width * wScale),
+        Math.round(flash.height * wScale)
+      );
     }
   } else {
     const swingOffset =
-      attackRecoil > 0 ? Math.sin(attackRecoil * Math.PI) * 1.32 - 0.5 : -0.35;
+      attackRecoil > 0 ? Math.sin(attackRecoil * Math.PI) * 1.5 - 0.56 : -0.32;
     ctx.rotate(swingOffset);
-    ctx.translate(8, 2);
-
-    ctx.fillStyle = '#d4a652';
-    ctx.strokeStyle = '#090707';
-    ctx.lineWidth = 2.2;
-    ctx.fillRect(-3, -5.5, 7, 11);
-    ctx.strokeRect(-3, -5.5, 7, 11);
-
-    ctx.fillStyle = '#b91c1c';
-    ctx.fillRect(4, -4.5, 27, 7.5);
-    ctx.strokeRect(4, -4.5, 27, 7.5);
-    ctx.fillStyle = '#ef4444';
-    ctx.fillRect(5, -3.8, 25, 2);
-
-    ctx.fillStyle = '#eab308';
-    ctx.fillRect(8, -3.5, 4, 5);
-    ctx.fillRect(16, -3.5, 4, 5);
-    ctx.fillRect(24, -3.5, 3, 5);
-
-    ctx.fillStyle = '#f1f5f9';
-    const toothShift = (animTime * 36) % 4;
-    for (let tx = 5; tx < 30; tx += 4) {
-      ctx.fillRect(tx + toothShift * 0.45, 3, 2.6, 3.4);
-    }
+    const toothFrame: 0 | 1 = Math.floor(animTime * (ultActive ? 32 : 20)) % 2 === 0 ? 0 : 1;
+    const sword = getChainswordSprite(toothFrame);
+    ctx.drawImage(
+      hitFlash > 0 ? sword.flashCanvas : sword.canvas,
+      2,
+      Math.round(-sword.anchorY * wScale + 2),
+      Math.round(sword.width * wScale),
+      Math.round(sword.height * wScale)
+    );
   }
-  ctx.restore();
+
   ctx.restore();
 }
+
+// ============================================================================
+// 3. TYRANID & BOSS RENDERER (ORIGINAL 4-FRAME ANIMATED PIXEL BIO-FORMS)
+// ============================================================================
 
 export function drawTyranid(
   ctx: CanvasRenderingContext2D,
@@ -838,564 +445,364 @@ export function drawTyranid(
   isCharging = false,
   flags: TyranidVisualFlags = { hivePalette: 'leviathan' }
 ): void {
-  ctx.save();
-  ctx.translate(x, y);
-
+  const rx = Math.round(x);
+  const ry = Math.round(y);
   const isBehemoth = flags.hivePalette === 'behemoth';
-  const baseScale =
-    kind === 'hive_tyrant'
-      ? 2.48
-      : kind === 'carnifex'
-        ? 2.3
-        : kind === 'carnifex_guard'
-          ? 1.92
-          : kind === 'tyranid_prime'
-            ? 1.76
-            : kind === 'tyranid_warrior'
-              ? 1.46
-              : kind === 'genestealer'
-                ? 1.15
-                : 0.96;
-  const scale = flags.isSynapseChampion ? baseScale * 1.25 : baseScale;
-
-  // === SYNAPSE CHAMPION PSYCHIC AURA RING ===
-  if (flags.isSynapseChampion) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const pulse = Math.sin(animTime * 6) * 3;
-    ctx.strokeStyle = isBehemoth ? 'rgba(56, 189, 248, 0.72)' : 'rgba(192, 132, 252, 0.78)';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.arc(0, 0, 26 * scale * 0.68 + pulse, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = isBehemoth ? 'rgba(56, 189, 248, 0.25)' : 'rgba(192, 132, 252, 0.28)';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([7, 5]);
-    ctx.beginPath();
-    ctx.arc(0, 0, 44 + pulse, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // === HIVE TYRANT PHASE 2 PSYCHIC CORONA ===
-  if (kind === 'hive_tyrant' && flags.bossPhase === 2) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = 'rgba(244, 63, 94, 0.75)';
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 52 + Math.sin(animTime * 11) * 4, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // === ADRENAL GLANDS SURGE PULSE ===
-  if (flags.adrenalSurge) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = `rgba(239, 68, 68, ${0.18 + Math.sin(animTime * 18) * 0.1})`;
-    ctx.beginPath();
-    ctx.arc(0, 0, 17 * scale, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // === BOSS / MINI-BOSS WINDUP RING ===
-  if (
-    isCharging &&
-    (kind === 'carnifex' ||
-      kind === 'hive_tyrant' ||
-      kind === 'tyranid_prime' ||
-      kind === 'carnifex_guard')
-  ) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = 'rgba(239, 68, 68, 0.9)';
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, 21 * scale + Math.sin(animTime * 20) * 4, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Ground contact shadow
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.46)';
-  ctx.beginPath();
-  ctx.ellipse(0, 12.5 * scale, 13.5 * scale, 5.5 * scale, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  const speedFreq =
-    kind === 'genestealer'
-      ? 17
-      : kind === 'hormagaunt'
-        ? 14
-        : kind === 'carnifex' || kind === 'carnifex_guard'
-          ? 7
-          : kind === 'hive_tyrant'
-            ? 8.5
-            : 10;
-  const stride = flags.stunned ? 0 : Math.sin(animTime * speedFreq);
-  const strideOpp = flags.stunned ? 0 : Math.cos(animTime * speedFreq);
-  const bob = flags.stunned ? 0 : Math.abs(stride) * (kind === 'hormagaunt' ? 3.2 : 2.2);
-
-  ctx.save();
-  ctx.scale((facingLeft ? -1 : 1) * scale, scale);
-  ctx.translate(0, -bob);
-
-  // === HIVE FLEET PALETTE (LEVIATHAN vs BEHEMOTH) ===
-  const isFlash = hitFlash > 0;
-  let flesh: string;
-  let fleshShadow: string;
-  let chitin: string;
-  let chitinHighlight: string;
-  let talon: string;
-  let talonEdge: string;
-  let eyeColor: string;
-
-  if (isFlash) {
-    flesh = '#ffffff';
-    fleshShadow = '#f8fafc';
-    chitin = '#ffffff';
-    chitinHighlight = '#ffffff';
-    talon = '#ffffff';
-    talonEdge = '#ffffff';
-    eyeColor = '#ffffff';
-  } else if (isBehemoth) {
-    // Hive Fleet Behemoth: Deep Indigo-Black Chitin, Crimson/Bone-Rose Flesh, Blazing Yellow Eyes!
-    flesh = kind === 'genestealer' ? '#a64d68' : '#b83743';
-    fleshShadow = kind === 'genestealer' ? '#6e2e44' : '#7f1d28';
-    chitin =
-      kind === 'hive_tyrant' || kind === 'carnifex' || kind === 'carnifex_guard'
-        ? '#0a142e'
-        : '#122147';
-    chitinHighlight =
-      kind === 'hive_tyrant' ? '#38bdf8' : kind === 'genestealer' ? '#3b82f6' : '#2c5299';
-    talon = '#d6cab8';
-    talonEdge = '#f8fafc';
-    eyeColor = '#facc15';
-  } else {
-    // Hive Fleet Leviathan: Pale Bone Flesh, Royal Violet Chitin, Crimson Talons
-    flesh = kind === 'genestealer' ? '#a494ba' : '#dfd7cd';
-    fleshShadow = kind === 'genestealer' ? '#7b6b94' : '#a89f96';
-    chitin =
-      kind === 'genestealer'
-        ? '#4c1d95'
-        : kind === 'carnifex' || kind === 'carnifex_guard'
-          ? '#2a0e3d'
-          : '#3d1c59';
-    chitinHighlight = kind === 'genestealer' ? '#7c3aed' : '#6b3394';
-    talon = '#cc1f1f';
-    talonEdge = '#f87171';
-    eyeColor = kind === 'carnifex' || kind === 'carnifex_guard' ? '#fbbf24' : '#ef4444';
-  }
-
-  ctx.strokeStyle = isFlash ? '#fef08a' : '#0a0708';
-  ctx.lineWidth = 2.1;
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-
-  const isHeavyBody =
-    kind === 'carnifex' || kind === 'carnifex_guard' || kind === 'hive_tyrant';
-
-  // === 1. ARTICULATED WHIPPING TAIL ===
-  ctx.strokeStyle = isFlash ? '#ffffff' : '#0a0708';
-  ctx.lineWidth = isHeavyBody ? 6 : 4.5;
-  ctx.beginPath();
-  ctx.moveTo(-7, 3);
-  ctx.quadraticCurveTo(-16, 4 + stride * 4, -22, -2 + strideOpp * 2.5);
-  ctx.stroke();
-  ctx.strokeStyle = flesh;
-  ctx.lineWidth = isHeavyBody ? 3.5 : 2.2;
-  ctx.stroke();
-
-  // === 2. ANIMATED RUNNING LEGS ===
-  ctx.strokeStyle = isFlash ? '#fef08a' : '#0a0708';
-  ctx.lineWidth = 2;
-  ctx.fillStyle = fleshShadow;
-  ctx.beginPath();
-  ctx.moveTo(-4, 4);
-  ctx.lineTo(-8 - stride * 4.5, 9);
-  ctx.lineTo(-5 - stride * 5.5, 13);
-  ctx.lineTo(-1 - stride * 3.5, 12);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = flesh;
-  ctx.beginPath();
-  ctx.moveTo(2, 4);
-  ctx.lineTo(6 + stride * 4.5, 9);
-  ctx.lineTo(4 + stride * 5.5, 13);
-  ctx.lineTo(0 + stride * 3.5, 12);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // === 3. SEGMENTED BODY & CARAPACE ===
-  ctx.fillStyle = flesh;
-  ctx.beginPath();
-  ctx.ellipse(0, 1, isHeavyBody ? 11.5 : 9.2, isHeavyBody ? 8 : 6.5, -0.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Layered chitin plates along back
-  ctx.fillStyle = chitin;
-  ctx.beginPath();
-  ctx.ellipse(-2, -3.2, isHeavyBody ? 12.2 : 10, 5.8, -0.28, Math.PI, Math.PI * 2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Chitin ridge highlight (Chitinous Hardening adds metallic silver-steel armor rim!)
-  ctx.strokeStyle = flags.chitinHardening && !isFlash ? '#cbd5e1' : chitinHighlight;
-  ctx.lineWidth = flags.chitinHardening ? 2.1 : 1.6;
-  ctx.beginPath();
-  ctx.arc(-2, -3, 7.6, Math.PI * 1.12, Math.PI * 1.88);
-  ctx.stroke();
-
-  // Blast-Absorbing Carapace dorsal shock-spines
-  if (flags.blastCarapace && !isFlash) {
-    ctx.fillStyle = '#fb923c';
-    ctx.strokeStyle = '#090707';
-    ctx.lineWidth = 1.2;
-    for (let sp = -7; sp <= 3; sp += 5) {
-      ctx.beginPath();
-      ctx.moveTo(sp - 2, -6.5);
-      ctx.lineTo(sp, -11.2);
-      ctx.lineTo(sp + 2.2, -6.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
-
-  ctx.strokeStyle = isFlash ? '#fef08a' : '#0a0708';
-  ctx.lineWidth = 2;
-
-  // === 4. BIO-MORPH SPECIFIC CRESTS, HEADS & LIMBS ===
-  if (kind === 'hive_tyrant') {
-    // Towering Sovereign Crown Crest + Swept Psychic Wings (Phase 2 flares glowing blue/crimson)
-    const wingGlow = flags.bossPhase === 2;
-    ctx.fillStyle = wingGlow && !isFlash ? '#1e3a8a' : chitin;
-    ctx.beginPath();
-    ctx.moveTo(-8, -5);
-    ctx.lineTo(-24, -22 + stride * 2);
-    ctx.lineTo(-14, -14);
-    ctx.lineTo(-19, -26 + stride * 1.5);
-    ctx.lineTo(-6, -15);
-    ctx.lineTo(2, -25);
-    ctx.lineTo(12, -8);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Sovereign Horned Head
-    ctx.fillStyle = chitin;
-    ctx.beginPath();
-    ctx.ellipse(10.5, -6, 8, 5.4, 0.15, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    // Swept Tyrant Horn
-    ctx.fillStyle = talon;
-    ctx.beginPath();
-    ctx.moveTo(10, -10);
-    ctx.lineTo(20, -16);
-    ctx.lineTo(14, -7);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // Glowing Eye
-    ctx.fillStyle = eyeColor;
-    ctx.fillRect(12.5, -7.5, 3.6, 2.4);
-
-    // Colossal Twin Bone-Swords held forward & aloft
-    ctx.fillStyle = talon;
-    ctx.beginPath();
-    ctx.moveTo(6, -1);
-    ctx.lineTo(25, -20 + stride * 3.5);
-    ctx.lineTo(28, -14 + stride * 3.5);
-    ctx.lineTo(10, 3);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(2, 2);
-    ctx.lineTo(22, 12 - stride * 3);
-    ctx.lineTo(18, 16 - stride * 3);
-    ctx.lineTo(4, 6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Glowing Synapse Edge on Bone-Swords
-    ctx.strokeStyle = wingGlow ? '#f43f5e' : '#38bdf8';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(24, -18 + stride * 3.5);
-    ctx.lineTo(9, 1);
-    ctx.stroke();
-  } else if (kind === 'carnifex' || kind === 'carnifex_guard') {
-    // Dorsal bio-chimneys + armored battering ram
-    ctx.fillStyle = chitin;
-    ctx.beginPath();
-    ctx.moveTo(-11, -5);
-    ctx.lineTo(-15, -17);
-    ctx.lineTo(-7, -14);
-    ctx.lineTo(-5, -20);
-    ctx.lineTo(2, -13);
-    ctx.lineTo(8, -19);
-    ctx.lineTo(13, -7);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = chitin;
-    ctx.beginPath();
-    ctx.ellipse(10, -4, 7.5, 5.5, 0.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = eyeColor;
-    ctx.fillRect(11, -6, 3.5, 2.5);
-
-    // Giant lower tusks
-    ctx.fillStyle = isFlash ? '#ffffff' : '#efe5d2';
-    ctx.beginPath();
-    ctx.moveTo(13, -1);
-    ctx.lineTo(22, -4);
-    ctx.lineTo(15, 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Crushing claws
-    ctx.fillStyle = talon;
-    ctx.beginPath();
-    ctx.moveTo(7, -1);
-    ctx.lineTo(24, -12 + stride * 3.5);
-    ctx.lineTo(22, 5 + stride * 3.5);
-    ctx.lineTo(9, 6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else if (kind === 'tyranid_warrior' || kind === 'tyranid_prime') {
-    const isPrime = kind === 'tyranid_prime';
-    // Tall 3-pronged Synapse Crest (Prime gets taller gilded crest)
-    ctx.fillStyle = chitin;
-    ctx.beginPath();
-    ctx.moveTo(-8, -5);
-    ctx.lineTo(-14, isPrime ? -22 : -18);
-    ctx.lineTo(-3, -12);
-    ctx.lineTo(4, isPrime ? -25 : -20);
-    ctx.lineTo(11, -7);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    if (isPrime && !isFlash) {
-      ctx.strokeStyle = isBehemoth ? '#38bdf8' : '#f59e0b';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(-12, -20);
-      ctx.lineTo(4, -23);
-      ctx.stroke();
-      ctx.strokeStyle = '#0a0708';
-      ctx.lineWidth = 2;
-    }
-
-    ctx.fillStyle = chitin;
-    ctx.beginPath();
-    ctx.ellipse(8.5, -5.5, 6.8, 4.6, 0.15, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = eyeColor;
-    ctx.fillRect(10, -7, 2.8, 2);
-
-    // Twin Bone-Swords
-    ctx.fillStyle = talon;
-    ctx.beginPath();
-    ctx.moveTo(6, -1);
-    ctx.lineTo(16, -21 + stride * 3.2);
-    ctx.lineTo(20, -16 + stride * 3.2);
-    ctx.lineTo(9, 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.strokeStyle = talonEdge;
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(15, -19 + stride * 3.2);
-    ctx.lineTo(8, 0);
-    ctx.stroke();
-
-    ctx.strokeStyle = isFlash ? '#fef08a' : '#0a0708';
-    ctx.lineWidth = 2;
-    ctx.fillStyle = talon;
-    ctx.beginPath();
-    ctx.moveTo(-2, -1);
-    ctx.lineTo(-11, -19 - stride * 3.2);
-    ctx.lineTo(-6, -21 - stride * 3.2);
-    ctx.lineTo(2, 1);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else if (kind === 'genestealer') {
-    ctx.fillStyle = chitin;
-    ctx.beginPath();
-    ctx.ellipse(7.5, -6.5, 8.2, 5.2, -0.1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.strokeStyle = chitinHighlight;
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(3, -9);
-    ctx.lineTo(10, -8.5);
-    ctx.moveTo(4, -6.5);
-    ctx.lineTo(11, -6.2);
-    ctx.stroke();
-
-    ctx.fillStyle = eyeColor;
-    ctx.fillRect(10.5, -7.2, 2.8, 2);
-
-    ctx.strokeStyle = isFlash ? '#fef08a' : '#0a0708';
-    ctx.lineWidth = 1.9;
-    ctx.fillStyle = talon;
-    ctx.beginPath();
-    ctx.moveTo(4, -2);
-    ctx.lineTo(17, -10 + stride * 4.5);
-    ctx.lineTo(14, -4 + stride * 4.5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(5, 2);
-    ctx.lineTo(18, 2 - stride * 4.5);
-    ctx.lineTo(15, 7 - stride * 4.5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else if (kind === 'termagant') {
-    ctx.fillStyle = chitin;
-    ctx.beginPath();
-    ctx.ellipse(8, -5, 6.2, 4.2, 0.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = eyeColor;
-    ctx.fillRect(9.5, -6.2, 2.5, 1.8);
-
-    // Fleshborer bio-gun + Spore Burst bright telegraph glow
-    ctx.fillStyle = isFlash ? '#ffffff' : '#7f1d1d';
-    ctx.fillRect(4, -0.5, 12.5, 5);
-    ctx.strokeRect(4, -0.5, 12.5, 5);
-    ctx.fillStyle = isFlash
-      ? '#ffffff'
-      : flags.sporeTelegraph
-        ? '#ecfccb'
-        : '#84cc16';
-    ctx.beginPath();
-    ctx.arc(
-      15.5,
-      2,
-      (flags.sporeTelegraph ? 4.4 : 2.2) + Math.sin(animTime * 10) * 0.5,
-      0,
-      Math.PI * 2
-    );
-    ctx.fill();
-  } else {
-    // Hormagaunt
-    ctx.fillStyle = chitin;
-    ctx.beginPath();
-    ctx.ellipse(8.5, -5.2, 6.5, 4.2, 0.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = eyeColor;
-    ctx.fillRect(10, -6.5, 2.6, 1.8);
-
-    ctx.fillStyle = talon;
-    ctx.beginPath();
-    ctx.moveTo(5, 0);
-    ctx.lineTo(17.5, -8 + stride * 4.5);
-    ctx.lineTo(15, -1 + stride * 4.5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(4, 3);
-    ctx.lineTo(16, 4 - stride * 4);
-    ctx.lineTo(13, 8 - stride * 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // Synapse Champion Crown Gem
-  if (flags.isSynapseChampion && !isFlash) {
-    ctx.fillStyle = isBehemoth ? '#38bdf8' : '#d8b4fe';
-    ctx.strokeStyle = '#090707';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(3, -15);
-    ctx.lineTo(6, -21);
-    ctx.lineTo(9, -15);
-    ctx.lineTo(6, -12);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  ctx.restore();
-
-  // Synapse Sever Stun visual ring
-  if (flags.stunned) {
-    ctx.strokeStyle = '#e879f9';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(0, -16 * scale, 10, 4, animTime * 8, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  // Subtle Synapse-buffed indicator dot above normal swarm linked to a Champion
-  if (flags.synapseBuffed && !flags.isSynapseChampion) {
-    ctx.fillStyle = isBehemoth ? 'rgba(56, 189, 248, 0.78)' : 'rgba(192, 132, 252, 0.8)';
-    ctx.beginPath();
-    ctx.arc(0, -16 * scale, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Bleed droplets indicator
-  if (bleedStacks > 0) {
-    ctx.fillStyle = '#ef4444';
-    for (let i = 0; i < Math.min(3, bleedStacks); i++) {
-      const bx = -6 + i * 6;
-      const by = -18 * scale + ((animTime * 28 + i * 7) % 10);
-      ctx.beginPath();
-      ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  // Health bar for damaged Elites & Synapse Champions (non-bosses)
   const isBossOrMini =
     kind === 'carnifex' ||
     kind === 'hive_tyrant' ||
     kind === 'tyranid_prime' ||
     kind === 'carnifex_guard';
+  const isZoanthrope = Boolean(flags.isSynapseChampion && !isBossOrMini);
+
+  const speedFreq = isZoanthrope
+    ? 6
+    : kind === 'genestealer' || kind === 'hormagaunt'
+      ? 12
+      : kind === 'carnifex' || kind === 'carnifex_guard'
+        ? 6.5
+        : kind === 'hive_tyrant'
+          ? 7.5
+          : 9.5;
+  const frame: 0 | 1 | 2 | 3 = flags.stunned
+    ? 0
+    : ((Math.floor(animTime * speedFreq) % 4) as 0 | 1 | 2 | 3);
+
+  const sprite = isZoanthrope
+    ? bakeZoanthropeSprite(flags.hivePalette, frame)
+    : bakeTyranidSprite(kind, flags.hivePalette, frame, flags.bossPhase ?? 1);
+
+  // Calibrated world scale & ground shadow hierarchy across swarm -> elites -> mini-bosses -> final bosses
+  let finalScale = 1.28;
+  let shadowHalfW = 20;
+  if (isZoanthrope) {
+    finalScale = 1.42;
+    shadowHalfW = 26;
+  } else if (kind === 'hive_tyrant') {
+    finalScale = flags.bossPhase === 2 ? 1.94 : 1.84;
+    shadowHalfW = 56;
+  } else if (kind === 'carnifex') {
+    finalScale = 1.74;
+    shadowHalfW = 52;
+  } else if (kind === 'carnifex_guard') {
+    finalScale = 1.62;
+    shadowHalfW = 46;
+  } else if (kind === 'tyranid_prime') {
+    finalScale = 1.52;
+    shadowHalfW = 40;
+  } else if (kind === 'tyranid_warrior') {
+    finalScale = 1.48;
+    shadowHalfW = 30;
+  } else if (kind === 'genestealer') {
+    finalScale = 1.28;
+    shadowHalfW = 25;
+  } else if (kind === 'termagant') {
+    finalScale = 1.25;
+    shadowHalfW = 22;
+  } else {
+    // hormagaunt
+    finalScale = 1.22;
+    shadowHalfW = 19;
+  }
+
+  // Hovering levitation for Zoanthrope vs grounded stride bounce & aggressive charge lunge for walkers
+  const bobY = flags.stunned
+    ? isZoanthrope
+      ? -8
+      : 0
+    : isZoanthrope
+      ? -12 + Math.round(Math.sin(animTime * 4.5) * 4)
+      : isCharging
+        ? -3 + (Math.floor(animTime * 18) % 2) * 2
+        : frame === 1 || frame === 3
+          ? -2
+          : 0;
+  const lungeSign = facingLeft ? -1 : 1;
+  const tilt = flags.stunned
+    ? 0
+    : isZoanthrope
+      ? Math.sin(animTime * 3.1) * 0.05
+      : isCharging
+        ? lungeSign * 0.1
+        : kind === 'hormagaunt' || kind === 'genestealer'
+          ? (frame === 1 || frame === 3 ? lungeSign * 0.045 : 0)
+          : 0;
+  const strideSquashX = isCharging
+    ? 1.07
+    : !isZoanthrope && (frame === 1 || frame === 3)
+      ? 1.03
+      : 1.0;
+  const strideSquashY = isCharging
+    ? 0.94
+    : !isZoanthrope && (frame === 1 || frame === 3)
+      ? 0.97
+      : 1.0;
+  const footY = ry + (isBossOrMini ? 15 : 10);
+
+  // === UNDERFOOT PIXEL AURAS (SYNAPSE / BOSS PHASE 2 / CHARGE WINDUP) ===
+  if (flags.isSynapseChampion) {
+    const pulse = (Math.floor(animTime * 8) % 2) * 2;
+    drawPixelRing(ctx, rx, footY - 2, 26 + pulse, '#38bdf8', 3, 2, animTime * 10, 0.5);
+    drawPixelRing(
+      ctx,
+      rx,
+      footY - 2,
+      40,
+      isBehemoth ? '#60a5fa' : '#c084fc',
+      2,
+      3,
+      -animTime * 6,
+      0.5
+    );
+  }
+
+  if (kind === 'hive_tyrant' && flags.bossPhase === 2) {
+    const pulse = (Math.floor(animTime * 10) % 2) * 3;
+    drawPixelRing(ctx, rx, footY, 66 + pulse, '#f43f5e', 4, 2, animTime * 12, 0.5);
+    drawPixelRing(ctx, rx, footY, 48, '#fde047', 2, 3, -animTime * 9, 0.5);
+  }
+
+  if (isCharging && isBossOrMini) {
+    const pulse = (Math.floor(animTime * 16) % 2) * 3;
+    drawPixelRing(
+      ctx,
+      rx,
+      footY - 1,
+      Math.round(shadowHalfW * 1.15) + pulse,
+      '#ef4444',
+      3,
+      1,
+      0,
+      0.52
+    );
+  }
+
+  // Crisp grounded black ground shadow bar (never flashes white or floats!)
+  drawPixelShadow(ctx, rx, footY - 2, shadowHalfW, isBossOrMini ? 5 : 4);
+
+  // Adrenal Surge hard red pixel speed streaks trailing behind
+  if (flags.adrenalSurge) {
+    const trailDir = facingLeft ? 1 : -1;
+    ctx.fillStyle = '#ef4444';
+    const flick = (Math.floor(animTime * 20) % 2) * 4;
+    ctx.fillRect(rx + trailDir * (16 + flick), footY - 28, trailDir * 14, 2);
+    ctx.fillRect(rx + trailDir * (20 - flick), footY - 18, trailDir * 18, 2);
+    ctx.fillRect(rx + trailDir * (14 + flick), footY - 9, trailDir * 12, 2);
+  }
+
+  // === MAIN PIXEL SPRITE (SOLID #FFFFFF SILHOUETTE WHEN hitFlash > 0!) ===
+  const flipSign =
+    sprite.nativeFacing === 'left'
+      ? facingLeft
+        ? 1
+        : -1
+      : facingLeft
+        ? -1
+        : 1;
+  const isFlash = hitFlash > 0;
+  blitSprite(
+    ctx,
+    sprite,
+    rx,
+    footY + bobY,
+    flipSign * finalScale * strideSquashX,
+    finalScale * strideSquashY,
+    isFlash,
+    tilt
+  );
+
+  // === CRISP PIXEL EVOLUTION OVERLAYS (SKIPPED DURING SOLID WHITE HIT FLASH) ===
+  const spriteHeightPx = Math.round(sprite.anchorY * finalScale);
+  const headTop = Math.round(footY + bobY - spriteHeightPx);
+  const dir = facingLeft ? -1 : 1;
+
+  if (!isFlash) {
+    const dorsalY = Math.round(headTop + spriteHeightPx * 0.24);
+
+    // 1. Chitinous Hardening: metallic steel glint across dorsal carapace
+    if (flags.chitinHardening) {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(rx - 10, dorsalY, 20, 2);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(rx - 12, dorsalY + 2, 24, 2);
+    }
+
+    // 2. Blast-Absorbing Carapace: orange-gold dorsal spikes with black outline
+    if (flags.blastCarapace) {
+      for (let sp = -10; sp <= 10; sp += 10) {
+        const sx = rx + sp;
+        const sy = dorsalY - 2;
+        ctx.fillStyle = OUTLINE;
+        ctx.fillRect(sx - 3, sy - 4, 6, 8);
+        ctx.fillStyle = '#f97316';
+        ctx.fillRect(sx - 1, sy - 2, 2, 6);
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(sx - 1, sy - 2, 2, 2);
+      }
+    }
+
+    // 3. Adrenal Surge red pulse shimmer
+    if (flags.adrenalSurge && Math.floor(animTime * 16) % 2 === 0) {
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.32)';
+      const box = Math.round(Math.min(44, spriteHeightPx * 0.65));
+      ctx.fillRect(rx - box / 2, footY + bobY - box - 4, box, box);
+    }
+
+    // 4. Termagant Spore Burst neon-green pixel muzzle telegraph at Fleshborer tip
+    if (flags.sporeTelegraph && kind === 'termagant') {
+      const mx = rx + dir * 32;
+      const my = footY + bobY - 12;
+      const sz = Math.floor(animTime * 20) % 2 === 0 ? 8 : 6;
+      ctx.fillStyle = OUTLINE;
+      ctx.fillRect(mx - sz / 2 - 2, my - sz / 2 - 2, sz + 4, sz + 4);
+      ctx.fillStyle = '#84cc16';
+      ctx.fillRect(mx - sz / 2, my - sz / 2, sz, sz);
+      ctx.fillStyle = '#ecfccb';
+      ctx.fillRect(mx - 2, my - 2, 4, 4);
+    }
+
+    // 5. Hive Tyrant Phase 2 crackling psychic sparks around wings
+    if (kind === 'hive_tyrant' && flags.bossPhase === 2) {
+      for (let s = 0; s < 3; s++) {
+        const a = animTime * 5.2 + s * 2.1;
+        const sx = Math.round(rx + Math.cos(a) * 58);
+        const sy = Math.round(footY + bobY - 64 + Math.sin(a * 1.4) * 28);
+        ctx.fillStyle = OUTLINE;
+        ctx.fillRect(sx - 3, sy - 3, 6, 6);
+        ctx.fillStyle = s % 2 === 0 ? '#f43f5e' : '#fef08a';
+        ctx.fillRect(sx - 2, sy - 2, 4, 4);
+      }
+    }
+
+    // 6. Synapse Champion floating psychic diamond crown
+    if (flags.isSynapseChampion) {
+      const cy = Math.round(headTop - 10 + (Math.floor(animTime * 6) % 2) * 2);
+      ctx.fillStyle = OUTLINE;
+      ctx.fillRect(rx - 6, cy - 6, 12, 12);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(rx - 4, cy - 4, 8, 8);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(rx - 2, cy - 2, 4, 4);
+    }
+  }
+
+  // === STATUS OVERHEAD INDICATORS (STUNNED / SYNAPSE BUFFED / BLEED) ===
+  if (flags.stunned) {
+    for (let s = 0; s < 3; s++) {
+      const a = animTime * 7 + (s * Math.PI * 2) / 3;
+      const sx = Math.round(rx + Math.cos(a) * 16);
+      const sy = Math.round(headTop - 6 + Math.sin(a) * 4);
+      ctx.fillStyle = OUTLINE;
+      ctx.fillRect(sx - 3, sy - 3, 6, 6);
+      ctx.fillStyle = s % 2 === 0 ? '#f0abfc' : '#fef08a';
+      ctx.fillRect(sx - 2, sy - 2, 4, 4);
+    }
+  } else if (flags.synapseBuffed && !flags.isSynapseChampion) {
+    ctx.fillStyle = OUTLINE;
+    ctx.fillRect(rx - 3, headTop - 7, 6, 6);
+    ctx.fillStyle = isBehemoth ? '#38bdf8' : '#d8b4fe';
+    ctx.fillRect(rx - 2, headTop - 6, 4, 4);
+  }
+
+  if (bleedStacks > 0) {
+    for (let i = 0; i < Math.min(3, bleedStacks); i++) {
+      const bx = rx - 6 + i * 6;
+      const by = Math.round(headTop + ((animTime * 28 + i * 7) % 10));
+      ctx.fillStyle = OUTLINE;
+      ctx.fillRect(bx - 2, by - 2, 4, 6);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(bx - 1, by - 1, 2, 4);
+    }
+  }
+
+  // Crisp black-bordered pixel HP bar for damaged Elites & Synapse Champions
   if (
     !isBossOrMini &&
     (hpRatio < 1 || flags.isSynapseChampion) &&
     (kind === 'tyranid_warrior' || kind === 'genestealer' || flags.isSynapseChampion)
   ) {
-    const bw = flags.isSynapseChampion ? 36 : 28;
+    const bw = flags.isSynapseChampion ? 42 : 30;
     const bh = 4;
-    ctx.fillStyle = '#090707';
-    ctx.fillRect(-bw / 2 - 1, -22 * scale, bw + 2, bh + 2);
-    ctx.fillStyle = flags.isSynapseChampion ? '#c084fc' : '#dc2626';
-    ctx.fillRect(-bw / 2, -22 * scale + 1, bw * Math.max(0, hpRatio), bh);
+    const by = headTop - (flags.isSynapseChampion ? 22 : 9);
+    ctx.fillStyle = OUTLINE;
+    ctx.fillRect(rx - bw / 2 - 2, by - 2, bw + 4, bh + 4);
+    ctx.fillStyle = '#1f1918';
+    ctx.fillRect(rx - bw / 2, by, bw, bh);
+    ctx.fillStyle = flags.isSynapseChampion ? '#38bdf8' : '#dc2626';
+    ctx.fillRect(rx - bw / 2, by, Math.round(bw * Math.max(0, hpRatio)), bh);
   }
+}
 
-  ctx.restore();
+// ============================================================================
+// 4. PIXEL PICKUPS (GLOWING BLUE XP SKULL, RELIC SKULL, BLOOD DROP)
+// ============================================================================
+
+function getPickupSprite(kind: 'xp_small' | 'xp_relic' | 'med_blood'): BakedSprite {
+  return spriteLoader.getOrBake(`pickup_v2_${kind}`, () => {
+    if (kind === 'med_blood') {
+      const pc = new PixelCanvas(14, 16);
+      pc.stampMatrix(
+        [
+          '.....xx.....',
+          '....xxxx....',
+          '...xxhhxx...',
+          '..xxhxxxxx..',
+          '..xhxxxxxx..',
+          '.xxhxxxxxxx.',
+          '.xxxxxxxxxx.',
+          '.xxxxddxxxx.',
+          '..xxddddxx..',
+          '...xxxxxx...',
+        ],
+        {
+          x: '#dc2626',
+          h: '#fca5a5',
+          d: '#991b1b',
+        },
+        1,
+        3
+      );
+      pc.px(5, 6, '#ffffff');
+      pc.applyOutline(OUTLINE);
+      return { pixelCanvas: pc, anchorX: 7, anchorY: 8 };
+    }
+
+    const isRelic = kind === 'xp_relic';
+    const pc = new PixelCanvas(16, 17);
+    pc.stampMatrix(
+      [
+        '....bbbbbb....',
+        '..bbhhhhbbbb..',
+        '.bhhbbbbbbbss.',
+        '.bhbbbbbbbbbss',
+        '.bbddbbbbddbss',
+        '.bbddbbbbddbss',
+        '..bbbbddbbbb..',
+        '...bbddddbb...',
+        '...b.b..b.b...',
+        '...b.b..b.b...',
+      ],
+      isRelic
+        ? {
+            b: '#22c55e',
+            h: '#fef08a',
+            s: '#15803d',
+            d: '#052e16',
+          }
+        : {
+            b: '#2563eb',
+            h: '#93c5fd',
+            s: '#1d4ed8',
+            d: '#050814',
+          },
+      1,
+      3
+    );
+    pc.px(4, 5, '#ffffff');
+    pc.px(5, 5, '#dbeafe');
+    pc.applyOutline(OUTLINE);
+    return { pixelCanvas: pc, anchorX: 8, anchorY: 9 };
+  });
 }
 
 export function drawPickup(
@@ -1405,62 +812,267 @@ export function drawPickup(
   kind: 'xp_small' | 'xp_relic' | 'med_blood',
   time: number
 ): void {
-  const bob = Math.sin(time * 5 + x * 0.05) * 2.2;
-  ctx.save();
-  ctx.translate(x, y + bob);
+  const rx = Math.round(x);
+  const bob = Math.round(Math.sin(time * 5 + x * 0.05) * 2);
+  const ry = Math.round(y + bob);
 
-  if (kind === 'med_blood') {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = 'rgba(220, 38, 38, 0.35)';
-    ctx.beginPath();
-    ctx.arc(0, 0, 12, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.62)';
+  ctx.fillRect(rx - 6, Math.round(y) + 9, 12, 3);
 
-    ctx.fillStyle = '#dc2626';
-    ctx.strokeStyle = '#090707';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, -8);
-    ctx.quadraticCurveTo(7, 1, 5.5, 5);
-    ctx.arc(0, 4, 5.5, 0.2, Math.PI - 0.2);
-    ctx.quadraticCurveTo(-7, 1, 0, -8);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+  const sprite = getPickupSprite(kind);
+  const scale = kind === 'xp_relic' ? 2.0 : 1.75;
+  blitSprite(ctx, sprite, rx, ry, scale, scale, false);
 
-    ctx.fillStyle = '#fecaca';
-    ctx.fillRect(-2.2, 0, 2, 3);
-  } else {
-    const isRelic = kind === 'xp_relic';
-    const r = isRelic ? 8.2 : 6.2;
-
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = isRelic ? 'rgba(234, 179, 8, 0.38)' : 'rgba(59, 130, 246, 0.38)';
-    ctx.beginPath();
-    ctx.arc(0, 0, r + 5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    ctx.fillStyle = isRelic ? '#eab308' : '#2563eb';
-    ctx.strokeStyle = '#050814';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, -1, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillRect(-r * 0.55, r * 0.4, r * 1.1, r * 0.5);
-    ctx.strokeRect(-r * 0.55, r * 0.4, r * 1.1, r * 0.5);
-
-    ctx.fillStyle = isRelic ? '#fef08a' : '#93c5fd';
-    ctx.fillRect(-r * 0.5, -r * 0.6, r * 0.45, r * 0.35);
-    ctx.fillStyle = '#050814';
-    ctx.fillRect(-r * 0.45, -1.5, 2.2, 2.5);
-    ctx.fillRect(r * 0.15, -1.5, 2.2, 2.5);
+  if (kind === 'xp_relic') {
+    const f = Math.floor(time * 8) % 2;
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(rx + (f === 0 ? 12 : -14), ry - 10, 3, 3);
+    ctx.fillRect(rx + (f === 0 ? -13 : 11), ry + 6, 3, 3);
   }
+}
 
+// ============================================================================
+// 5. MIGRATED PIXEL PROPS & SYNAPSE TETHER BEAMS
+// ============================================================================
+
+function getTarantulaBaseSprite(): BakedSprite {
+  return spriteLoader.getOrBake('prop_tarantula_base', () => {
+    const pc = new PixelCanvas(22, 22);
+    pc.poly(
+      [
+        [6, 3],
+        [15, 3],
+        [19, 7],
+        [19, 15],
+        [15, 19],
+        [6, 19],
+        [2, 15],
+        [2, 7],
+      ],
+      '#334155'
+    );
+    pc.rect(5, 5, 12, 12, '#1e293b');
+    pc.rect(5, 5, 3, 3, '#d4a652');
+    pc.rect(14, 5, 3, 3, '#d4a652');
+    pc.rect(5, 14, 3, 3, '#d4a652');
+    pc.rect(14, 14, 3, 3, '#d4a652');
+    pc.applyOutline(OUTLINE);
+    return { pixelCanvas: pc, anchorX: 11, anchorY: 11 };
+  });
+}
+
+function getTarantulaGunSprite(): BakedSprite {
+  return spriteLoader.getOrBake('prop_tarantula_gun', () => {
+    const pc = new PixelCanvas(22, 14);
+    pc.rect(10, 3, 10, 3, '#64748b');
+    pc.rect(11, 3, 8, 1, '#cbd5e1');
+    pc.rect(10, 8, 10, 3, '#64748b');
+    pc.rect(11, 8, 8, 1, '#cbd5e1');
+    pc.rect(3, 2, 9, 10, '#991b1b');
+    pc.rect(4, 3, 7, 2, '#ef4444');
+    pc.rect(6, 6, 3, 2, '#e5b84b');
+    pc.applyOutline(OUTLINE);
+    return { pixelCanvas: pc, anchorX: 8, anchorY: 7 };
+  });
+}
+
+export function drawTarantulaTurret(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  angle: number,
+  _animTime: number
+): void {
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  drawPixelShadow(ctx, rx, ry + 12, 14, 4);
+  blitSprite(ctx, getTarantulaBaseSprite(), rx, ry, PIXEL_SCALE, PIXEL_SCALE);
+
+  const gun = getTarantulaGunSprite();
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.translate(rx, ry);
+  ctx.rotate(angle);
+  ctx.drawImage(
+    gun.canvas,
+    -gun.anchorX * PIXEL_SCALE,
+    -gun.anchorY * PIXEL_SCALE,
+    gun.width * PIXEL_SCALE,
+    gun.height * PIXEL_SCALE
+  );
   ctx.restore();
+}
+
+function getServoSkullSprite(frame: 0 | 1): BakedSprite {
+  return spriteLoader.getOrBake(`prop_servo_skull_f${frame}`, () => {
+    const pc = new PixelCanvas(16, 18);
+    pc.line(4, 2, 11, 2, '#e5b84b', 1);
+    pc.line(6, 12, 4 + frame, 16, '#64748b', 1);
+    pc.line(9, 12, 11 - frame, 16, '#94a3b8', 1);
+    pc.ellipse(8, 7, 4, 4, '#e7dcc5');
+    pc.rect(6, 4, 3, 2, '#ffffff');
+    pc.rect(6, 10, 4, 2, '#cbbca0');
+    pc.rect(9, 6, 3, 2, '#ef4444');
+    pc.px(10, 6, '#fecaca');
+    pc.px(6, 7, OUTLINE);
+    pc.applyOutline(OUTLINE);
+    return { pixelCanvas: pc, anchorX: 8, anchorY: 9 };
+  });
+}
+
+export function drawServoSkull(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  animTime: number
+): void {
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  const frame: 0 | 1 = Math.floor(animTime * 8) % 2 === 0 ? 0 : 1;
+  blitSprite(ctx, getServoSkullSprite(frame), rx, ry, PIXEL_SCALE, PIXEL_SCALE);
+}
+
+function getOrbitingBladeSprite(fiery: boolean): BakedSprite {
+  return spriteLoader.getOrBake(`prop_orbit_blade_${fiery ? 'fire' : 'blood'}`, () => {
+    const pc = new PixelCanvas(24, 10);
+    pc.rect(2, 3, 3, 4, '#e5b84b');
+    pc.rect(5, 2, 16, 4, fiery ? '#f97316' : '#dc2626');
+    pc.rect(6, 2, 14, 2, fiery ? '#fef08a' : '#fca5a5');
+    for (let tx = 6; tx <= 19; tx += 3) {
+      pc.rect(tx, 6, 2, 2, '#ffffff');
+    }
+    pc.applyOutline(OUTLINE);
+    return { pixelCanvas: pc, anchorX: 12, anchorY: 5 };
+  });
+}
+
+export function drawOrbitingBlade(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  angle: number,
+  fiery: boolean
+): void {
+  const sprite = getOrbitingBladeSprite(fiery);
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.translate(Math.round(x), Math.round(y));
+  ctx.rotate(angle);
+  ctx.drawImage(
+    sprite.canvas,
+    -sprite.anchorX * PIXEL_SCALE,
+    -sprite.anchorY * PIXEL_SCALE,
+    sprite.width * PIXEL_SCALE,
+    sprite.height * PIXEL_SCALE
+  );
+  ctx.restore();
+}
+
+function getFragGrenadeSprite(blink: 0 | 1): BakedSprite {
+  return spriteLoader.getOrBake(`prop_frag_grenade_b${blink}`, () => {
+    const pc = new PixelCanvas(12, 14);
+    pc.rect(4, 2, 4, 2, '#94a3b8');
+    pc.rect(3, 4, 6, 7, '#4d7c0f');
+    pc.rect(4, 5, 2, 4, '#84cc16');
+    pc.rect(3, 7, 6, 1, '#1a2e05');
+    pc.rect(5, 1, 2, 2, blink === 0 ? '#f97316' : '#fef08a');
+    pc.applyOutline(OUTLINE);
+    return { pixelCanvas: pc, anchorX: 6, anchorY: 7 };
+  });
+}
+
+export function drawFragGrenade(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  arcHeight: number,
+  animTime: number
+): void {
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.fillRect(rx - 6, ry + 2, 12, 4);
+
+  const blink: 0 | 1 = Math.floor(animTime * 14) % 2 === 0 ? 0 : 1;
+  blitSprite(
+    ctx,
+    getFragGrenadeSprite(blink),
+    rx,
+    Math.round(ry - arcHeight),
+    PIXEL_SCALE,
+    PIXEL_SCALE
+  );
+}
+
+function getMyceticSporePodSprite(): BakedSprite {
+  return spriteLoader.getOrBake('prop_mycetic_spore_pod', () => {
+    const pc = new PixelCanvas(28, 36);
+    pc.ellipse(14, 19, 11, 14, '#102047');
+    pc.ellipse(14, 20, 7, 11, '#8f2431');
+    pc.ellipse(14, 19, 4, 9, '#193166');
+    pc.rect(5, 23, 4, 8, '#2d57a8');
+    pc.rect(19, 23, 4, 8, '#2d57a8');
+    pc.rect(12, 13, 4, 2, '#facc15');
+    pc.rect(12, 19, 4, 2, '#facc15');
+    pc.applyOutline(OUTLINE);
+    return { pixelCanvas: pc, anchorX: 14, anchorY: 19 };
+  });
+}
+
+export function drawMyceticSporePod(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  altitude: number,
+  animTime: number
+): void {
+  const rx = Math.round(x);
+  const podY = Math.round(y - altitude);
+  const flick = (Math.floor(animTime * 24) % 2) * 4;
+
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(rx - 10, podY - 82 - flick, 20, 56);
+  ctx.fillStyle = '#f97316';
+  ctx.fillRect(rx - 8, podY - 64 - flick, 16, 44);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(rx - 5, podY - 46, 10, 28);
+  ctx.fillStyle = '#fffbeb';
+  ctx.fillRect(rx - 3, podY - 32, 6, 16);
+
+  blitSprite(ctx, getMyceticSporePodSprite(), rx, podY, PIXEL_SCALE, PIXEL_SCALE);
+}
+
+export function drawSynapseTether(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  isBehemoth: boolean,
+  animTime: number
+): void {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 4) return;
+
+  const steps = Math.max(8, Math.floor(dist / 6));
+  const nx = -dy / dist;
+  const ny = dx / dist;
+  const outerColor = isBehemoth ? '#0284c7' : '#38bdf8';
+  const coreColor = isBehemoth ? '#bae6fd' : '#e0f2fe';
+  const phase = Math.floor(animTime * 14);
+
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const jitter = i === 0 || i === steps ? 0 : Math.round(Math.sin(i * 1.9 + phase) * 5);
+    const px = Math.round((x1 + dx * t + nx * jitter) / 2) * 2;
+    const py = Math.round((y1 + dy * t + ny * jitter) / 2) * 2;
+    ctx.fillStyle = outerColor;
+    ctx.fillRect(px - 2, py - 2, 4, 4);
+    if (i % 2 === 0) {
+      ctx.fillStyle = coreColor;
+      ctx.fillRect(px - 1, py - 1, 2, 2);
+    }
+  }
 }

@@ -66,6 +66,13 @@ export interface MutationBannerInfo {
   color: string;
 }
 
+export interface BossBannerInfo {
+  title: string;
+  subtitle: string;
+  tier: 'mini' | 'apex' | 'phase2';
+  color: string;
+}
+
 export type SkillNodeTier = 'origin' | 'minor' | 'notable' | 'keystone';
 
 export type SkillIconName =
@@ -407,6 +414,15 @@ export interface HudSnapshot {
   bossPhase: 1 | 2;
   damageDealt: number;
   isManualAim: boolean;
+  dashCooldown: number;
+  dashMaxCooldown: number;
+  isDashing: boolean;
+  ultCooldown: number;
+  ultMaxCooldown: number;
+  ultActiveTimer: number;
+  ultMaxDuration: number;
+  ultName: string;
+  bossBanner: BossBannerInfo | null;
 }
 
 export interface RunRecord {

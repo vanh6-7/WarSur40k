@@ -1,0 +1,46 @@
+{
+  "appId": "com.imperiumsurvivors.devastationofbaal",
+  "productName": "Imperium Survivors",
+  "asar": true,
+  "npmRebuild": false,
+  "directories": {
+    "output": "release"
+  },
+  "extraMetadata": {
+    "name": "imperium-survivors",
+    "version": "1.0.0",
+    "description": "Imperium Survivors: Devastation of Baal - Grimdark Warhammer 40k Survival Roguelite",
+    "author": "Imperium Survivors",
+    "main": "electron/main.cjs"
+  },
+  "files": [
+    "dist/**/*",
+    "electron/main.cjs",
+    "package.json",
+    "!node_modules/**/*"
+  ],
+  "win": {
+    "signAndEditExecutable": false,
+    "target": [
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      },
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      }
+    ]
+  },
+  "portable": {
+    "artifactName": "Imperium-Survivors-Portable-win-x64.exe"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "Imperium Survivors",
+    "artifactName": "Imperium-Survivors-Setup-win-x64.exe"
+  }
+}
